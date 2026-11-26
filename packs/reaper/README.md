@@ -12,13 +12,13 @@ cp -R packs/reaper/ ~/.config/jester/bots/reaper/ && jester bot reaper
 
 Not bundled into Jester.app (build.sh copies only jester and pixel).
 
-## Planned extras (keep it light)
-- Looks at your cursor: head and hood tilt toward the mouse (reuse the jester rig's cursor tracking).
-- Reacts when dragged: leans against the pull, wobbles when let go.
-- Click reaction: quick squish or spin before jumping to the session.
-- Idle tricks: every 30-60 s a random stretch, yawn-slump or look-around.
-- Sounds: hook the reaper into the existing synthesised sound effects and babble.
-- Ground shadow that shrinks while he jumps.
+## Extras (done)
+- [x] Looks at your cursor: head and hood tilt toward the mouse (reuse the jester rig's cursor tracking).
+- [x] Reacts when dragged: leans against the pull, wobbles when let go.
+- [x] Click reaction: quick squish or spin before jumping to the session.
+- [x] Idle tricks: every 30-60 s a random stretch, yawn-slump or look-around.
+- [x] Sounds: hook the reaper into the existing synthesised sound effects and babble.
+- [x] Ground shadow that shrinks while he jumps.
 
 ## Revert to the single-image reaper (pre-parts)
 ```bash

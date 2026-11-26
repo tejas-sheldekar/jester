@@ -180,11 +180,12 @@ final class BotView: NSView {
   // Cut-out parts (body, head, arms, ...) as layers under one root. Core Animation plays the motion loops on the
   // GPU at the display's refresh rate: no per-frame CPU work, and memory is just the part images.
   private var puppetLayer: CALayer?, markLayer: CATextLayer?
+  private var leanLayer: CALayer?, lookLayer: CALayer?, groundLayer: CALayer?   // reactions stack on top of state loops
   private var partLayers: [String: CALayer] = [:], tintLayers: [CALayer] = []
   private var puppetY: CGFloat = 0, markPos = CGPoint.zero
   func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor) {
-    puppetLayer?.removeFromSuperlayer(); markLayer?.removeFromSuperlayer()
-    puppetLayer = nil; markLayer = nil; partLayers = [:]; tintLayers = []
+    [leanLayer, markLayer, groundLayer].forEach { $0?.removeFromSuperlayer() }
+    puppetLayer = nil; markLayer = nil; leanLayer = nil; lookLayer = nil; groundLayer = nil; partLayers = [:]; tintLayers = []
     guard !parts.isEmpty, canvas.height > 0 else { return }
     wantsLayer = true   // the pack loads before this view joins the (layer-backed) window, so no layer exists yet
     guard let host = layer else { return }
@@ -194,10 +195,17 @@ final class BotView: NSView {
     let s = window?.backingScaleFactor ?? 2
     let inner = bounds.insetBy(dx: 10, dy: 10)
     let h = inner.height * 0.86, f = h / canvas.height, w = canvas.width * f   // top 14% is room for the mark
-    let root = CALayer()
+    let ground = CALayer()   // shadow under the feet; shrinks when he leaves the ground
+    ground.bounds = CGRect(x: 0, y: 0, width: w * 0.62, height: 7); ground.cornerRadius = 3.5
+    ground.position = CGPoint(x: inner.midX, y: inner.minY + 1.5); ground.backgroundColor = NSColor.black.withAlphaComponent(0.22).cgColor
+    let lean = CALayer()   // drag lean, release wobble, click squish, trick stretch
+    lean.anchorPoint = CGPoint(x: 0.5, y: 0); lean.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+    lean.position = CGPoint(x: inner.midX, y: inner.minY)
+    let root = CALayer()   // state motion loops
     root.anchorPoint = CGPoint(x: 0.5, y: 0)   // pivot at the feet
     root.bounds = CGRect(x: 0, y: 0, width: w, height: h)
-    puppetY = inner.minY; root.position = CGPoint(x: inner.midX, y: puppetY)
+    puppetY = 0; root.position = CGPoint(x: w / 2, y: 0)
+    lean.addSublayer(root)
     root.shadowColor = accent.cgColor; root.shadowRadius = 6; root.shadowOpacity = 0.55; root.shadowOffset = .zero
     for part in parts {
       let fr = part.frame, l = CALayer()
@@ -208,7 +216,11 @@ final class BotView: NSView {
       let tint = CALayer(); tint.frame = l.bounds; tint.backgroundColor = NSColor.systemRed.cgColor; tint.opacity = 0
       let mask = CALayer(); mask.frame = l.bounds; mask.contents = part.image; mask.contentsGravity = .resize; tint.mask = mask
       l.addSublayer(tint); tintLayers.append(tint)
-      root.addSublayer(l); partLayers[part.name] = l
+      partLayers[part.name] = l
+      if part.name == "head" {   // wrapper at the neck so cursor-look rotates the head on top of its state motion
+        let look = CALayer(); look.position = l.position; l.position = .zero
+        look.addSublayer(l); root.addSublayer(look); lookLayer = look
+      } else { root.addSublayer(l) }
     }
     let m = CATextLayer()
     m.bounds = CGRect(x: 0, y: 0, width: 44, height: 40); m.alignmentMode = .center; m.contentsScale = s
@@ -216,19 +228,79 @@ final class BotView: NSView {
     m.shadowColor = .black; m.shadowOpacity = 0.85; m.shadowRadius = 1.5; m.shadowOffset = .zero
     markPos = CGPoint(x: min(inner.maxX - 18, inner.midX + w * 0.5), y: inner.minY + h * 0.86)
     m.position = markPos
-    host.addSublayer(root); host.addSublayer(m)
-    puppetLayer = root; markLayer = m
+    host.addSublayer(ground); host.addSublayer(lean); host.addSublayer(m)
+    puppetLayer = root; markLayer = m; leanLayer = lean; groundLayer = ground
+  }
+  // Reactions. Model values change with a short implicit animation, so 20 Hz updates still move at display rate.
+  private func ease(_ secs: Double, _ body: () -> Void) {
+    CATransaction.begin(); CATransaction.setAnimationDuration(secs)
+    CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut)); body(); CATransaction.commit()
+  }
+  private var lookDeg: CGFloat = 0
+  /// Tilt the head toward the cursor (degrees, positive = toward the left).
+  func puppetLook(_ deg: CGFloat) {
+    guard let look = lookLayer, abs(deg - lookDeg) > 0.3 else { return }
+    lookDeg = deg; ease(0.25) { look.transform = CATransform3DMakeRotation(deg * .pi / 180, 0, 0, 1) }
+  }
+  private var leanDeg: CGFloat = 0
+  /// While dragged: lean against the pull (dx = points moved this event).
+  func puppetDrag(_ dx: CGFloat) {
+    guard let lean = leanLayer else { return }
+    leanDeg = max(-16, min(16, leanDeg * 0.6 + dx * 1.2))
+    ease(0.12) { lean.transform = CATransform3DMakeRotation(leanDeg * .pi / 180, 0, 0, 1) }
+  }
+  /// Let go: spring back upright with a wobble.
+  func puppetDragEnd() {
+    guard let lean = leanLayer else { return }
+    let from = (lean.presentation()?.value(forKeyPath: "transform.rotation.z") as? CGFloat) ?? leanDeg * .pi / 180
+    leanDeg = 0
+    CATransaction.begin(); CATransaction.setDisableActions(true); lean.transform = CATransform3DIdentity; CATransaction.commit()
+    let a = CASpringAnimation(keyPath: "transform.rotation.z")
+    a.fromValue = from; a.toValue = 0; a.damping = 5; a.stiffness = 260; a.mass = 0.6
+    a.initialVelocity = from == 0 ? 8 : 0; a.duration = a.settlingDuration
+    lean.add(a, forKey: "wobble")
+  }
+  /// Clicked: quick squash and stretch.
+  func puppetPoke() {
+    guard let lean = leanLayer else { return }
+    for (key, v) in [("transform.scale.y", [1, 0.8, 1.1, 0.97, 1]), ("transform.scale.x", [1, 1.15, 0.93, 1.02, 1])] {
+      let a = CAKeyframeAnimation(keyPath: key); a.values = v; a.duration = 0.38; a.calculationMode = .cubic
+      lean.add(a, forKey: "poke" + key)
+    }
+  }
+  /// Idle fidget: 0 stretch (arms up, tall), 1 yawn-slump, 2 look around. One-shot, stacks on the idle loop.
+  func puppetTrick(_ kind: Int) {
+    guard let lean = leanLayer else { return }
+    func once(_ l: CALayer?, _ key: String, _ v: [CGFloat], _ dur: Double, additive: Bool = true) {
+      guard let l else { return }
+      let a = CAKeyframeAnimation(keyPath: key); a.values = v; a.duration = dur; a.calculationMode = .cubic; a.isAdditive = additive
+      l.add(a, forKey: "trick" + key)
+    }
+    let d = CGFloat.pi / 180
+    switch kind {
+    case 0:
+      once(partLayers["armR"], "transform.rotation.z", [0, 100 * d, 110 * d, 100 * d, 0], 1.8)
+      once(partLayers["armL"], "transform.rotation.z", [0, -95 * d, -105 * d, -95 * d, 0], 1.8)
+      once(lean, "transform.scale.y", [1, 1.06, 1.07, 1.06, 1], 1.8, additive: false)
+    case 1:
+      once(partLayers["head"], "transform.rotation.z", [0, 10 * d, 12 * d, 10 * d, 0], 2.2)
+      once(lean, "transform.scale.y", [1, 0.95, 0.94, 0.95, 1], 2.2, additive: false)
+    default:
+      once(partLayers["head"], "transform.rotation.z", [0, 10 * d, 10 * d, -10 * d, -10 * d, 0], 2.4)
+    }
   }
   /// Motions use the part names "head", "armL", "armR", "chain" when present; any other part just rides on the root.
   /// Angles are degrees, positive = counter-clockwise (an arm on the right side swings out and up).
   func setPuppetState(_ state: String) {
     guard let p = puppetLayer, let m = markLayer else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-    ([p, m] + tintLayers + Array(partLayers.values)).forEach { $0.removeAllAnimations() }
+    ([p, m, groundLayer].compactMap { $0 } + tintLayers + Array(partLayers.values)).forEach { $0.removeAllAnimations() }
+    let g = groundLayer
     func loop(_ l: CALayer?, _ key: String, _ values: [CGFloat], _ dur: Double, times: [Double]? = nil) {
       guard let l else { return }
       let a = CAKeyframeAnimation(keyPath: key)
       a.values = values; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
+      a.isAdditive = key == "transform.rotation.z"   // rotations stack on cursor-look / drag lean / tricks
       if let times { a.keyTimes = times.map { NSNumber(value: $0) } }
       l.add(a, forKey: key)
     }
@@ -248,6 +320,7 @@ final class BotView: NSView {
     case "working":   // hops while both hands type, head nods
       rot(p, [-2, -1, -2], 0.6)
       loop(p, "position.y", [y, y + 3, y], 0.3); loop(p, "transform.scale.y", [0.97, 1, 0.97], 0.3)
+      loop(g, "transform.scale", [1, 0.9, 1], 0.3)
       rot(head, [0, -4, 0], 0.3); rot(armR, [12, 30, 12], 0.3); rot(armL, [-30, -12, -30], 0.3); rot(chain, [-4, 4, -4], 0.3)
       mark = "•••"; color = orange; loop(m, "opacity", [0.3, 1, 0.3], 0.9)
     case "waiting", "remind":   // waves the claw over his head
@@ -257,6 +330,7 @@ final class BotView: NSView {
     case "done":   // crouch, jump with both arms up, land
       let t: [Double] = [0, 0.15, 0.4, 0.65, 0.8, 1]
       loop(p, "position.y", [y, y, y + 30, y, y, y], 1.5, times: t)
+      loop(g, "transform.scale", [1, 1.08, 0.55, 1, 1.08, 1], 1.5, times: t); loop(g, "opacity", [1, 1, 0.5, 1, 1, 1], 1.5, times: t)
       loop(p, "transform.scale.y", [1, 0.92, 1.04, 1.04, 0.92, 1], 1.5, times: t)
       rot(p, [0, 0, 5, -5, 0, 0], 1.5, times: t); rot(head, [0, 3, -5, -5, 3, 0], 1.5, times: t)
       rot(armR, [5, 15, 115, 115, 15, 5], 1.5, times: t); rot(armL, [-5, -15, -105, -105, -15, -5], 1.5, times: t)
@@ -739,9 +813,20 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     root.addSubview(bubble); root.addSubview(bot)
     bubble.onClick = { [weak self] in self?.bubbleClicked() }
     bubble.onDismiss = { [weak self] in self?.dismissTop() }
-    bot.onClick = { [weak self] in self?.botClicked() }
-    bot.onDrag = { [weak self] d in guard let self else { return }; var o = self.panel.frame.origin; o.x += d.x; o.y += d.y; self.panel.setFrameOrigin(o) }
-    bot.onDragEnd = { [weak self] in self?.savePosition() }
+    bot.onClick = { [weak self] in
+      guard let self else { return }
+      if !self.pack.puppet.isEmpty { self.bot.puppetPoke(); self.sfx("flick") }
+      self.botClicked()
+    }
+    bot.onDrag = { [weak self] d in
+      guard let self else { return }; var o = self.panel.frame.origin; o.x += d.x; o.y += d.y; self.panel.setFrameOrigin(o)
+      self.bot.puppetDrag(d.x)
+    }
+    bot.onDragEnd = { [weak self] in
+      guard let self else { return }
+      self.savePosition()
+      if !self.pack.puppet.isEmpty { self.bot.puppetDragEnd(); self.sfx("boing") }
+    }
     bot.menuProvider = { [weak self] in self?.buildMenu() ?? NSMenu() }
     layoutBot()
     placeWindow()
@@ -1090,7 +1175,17 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if let t = transientText, now < transientUntil { text = t; if state == "sleep" { state = "idle" } }
     if state == "sleep" && !reminders.isEmpty { state = "remind" }
     bubblePid = pid
-    if state != displayState { displayState = state; frameIdx = 0; bot.setPuppetState(state) }
+    if state != displayState {
+      displayState = state; frameIdx = 0; bot.setPuppetState(state)
+      if !pack.puppet.isEmpty {   // a sound on entering a state (the jester rig plays its own)
+        switch state {
+        case "done": sfx("whoosh"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in self?.sfx("tada") }
+        case "waiting", "remind": sfx("tinkle")
+        case "error": sfx("thud")
+        default: break
+        }
+      }
+    }
     bot.sleeping = state == "sleep"
     setBubble(text)
   }
@@ -1109,7 +1204,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
     if want != bubble.full {
       // babble the new line, unless the real voice is about to read it
-      if bot.rig != nil, (readJSON(CONFIG_DIR + "/config.json")?["babble"] as? Bool) ?? true {
+      if bot.rig != nil || !pack.puppet.isEmpty, (readJSON(CONFIG_DIR + "/config.json")?["babble"] as? Bool) ?? true {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
           guard let self, !self.voice.isSpeaking, self.sfxAllowed() else { return }
           self.audio.babble(want.components(separatedBy: "\n").first ?? want)
@@ -1255,7 +1350,8 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
   // MARK: animation + mouse
   func animate() {
-    if bot.rig != nil || !pack.puppet.isEmpty { bot.setFrameOrigin(NSPoint(x: bot.frame.origin.x, y: 0)); bubble.tick(); return }
+    if !pack.puppet.isEmpty { puppetTick(); bot.setFrameOrigin(NSPoint(x: bot.frame.origin.x, y: 0)); bubble.tick(); return }
+    if bot.rig != nil { bot.setFrameOrigin(NSPoint(x: bot.frame.origin.x, y: 0)); bubble.tick(); return }
     let now = Date().timeIntervalSince1970
     let frames = pack.anim(displayState)
     guard !frames.isEmpty else { return }
@@ -1270,6 +1366,21 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if abs(g - bot.lastGlow) > 0.05 { bot.glowStrength = g; bot.lastGlow = g; bot.needsDisplay = true }
     bubble.tick()
   }
+  /// 20 Hz: head follows the cursor; idle tricks every 30-60 s.
+  func puppetTick() {
+    guard !hidden, panel != nil else { return }
+    let now = Date().timeIntervalSince1970
+    let m = NSEvent.mouseLocation, o = panel.frame.origin
+    let dx = m.x - (o.x + bot.frame.midX), dy = m.y - (o.y + bot.frame.minY + bot.frame.height * 0.65)
+    let near = hypot(dx, dy) < 700 && displayState != "sleep"
+    bot.puppetLook(near ? max(-9, min(9, -dx / 25)) : 0)   // cursor on the left tilts the head left
+    if displayState != "idle" { nextTrickAt = now + .random(in: 30...60); return }
+    if now >= nextTrickAt {
+      if nextTrickAt > 0 { bot.puppetTrick(.random(in: 0...2)) }
+      nextTrickAt = now + .random(in: 30...60)
+    }
+  }
+  var nextTrickAt: Double = 0
   func updateMouseThrough() {
     guard !hidden else { panel.ignoresMouseEvents = true; return }
     let m = NSEvent.mouseLocation, o = panel.frame.origin
