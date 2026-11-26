@@ -180,12 +180,12 @@ final class BotView: NSView {
   // Cut-out parts (body, head, arms, ...) as layers under one root. Core Animation plays the motion loops on the
   // GPU at the display's refresh rate: no per-frame CPU work, and memory is just the part images.
   private var puppetLayer: CALayer?, markLayer: CATextLayer?
-  private var leanLayer: CALayer?, lookLayer: CALayer?, groundLayer: CALayer?   // reactions stack on top of state loops
+  private var leanLayer: CALayer?, groundLayer: CALayer?   // reactions stack on top of state loops
   private var partLayers: [String: CALayer] = [:], tintLayers: [CALayer] = []
   private var puppetY: CGFloat = 0, markPos = CGPoint.zero
   func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor) {
     [leanLayer, markLayer, groundLayer].forEach { $0?.removeFromSuperlayer() }
-    puppetLayer = nil; markLayer = nil; leanLayer = nil; lookLayer = nil; groundLayer = nil; partLayers = [:]; tintLayers = []
+    puppetLayer = nil; markLayer = nil; leanLayer = nil; groundLayer = nil; partLayers = [:]; tintLayers = []
     guard !parts.isEmpty, canvas.height > 0 else { return }
     wantsLayer = true   // the pack loads before this view joins the (layer-backed) window, so no layer exists yet
     guard let host = layer else { return }
@@ -216,11 +216,7 @@ final class BotView: NSView {
       let tint = CALayer(); tint.frame = l.bounds; tint.backgroundColor = NSColor.systemRed.cgColor; tint.opacity = 0
       let mask = CALayer(); mask.frame = l.bounds; mask.contents = part.image; mask.contentsGravity = .resize; tint.mask = mask
       l.addSublayer(tint); tintLayers.append(tint)
-      partLayers[part.name] = l
-      if part.name == "head" {   // wrapper at the neck so cursor-look rotates the head on top of its state motion
-        let look = CALayer(); look.position = l.position; l.position = .zero
-        look.addSublayer(l); root.addSublayer(look); lookLayer = look
-      } else { root.addSublayer(l) }
+      root.addSublayer(l); partLayers[part.name] = l
     }
     let m = CATextLayer()
     m.bounds = CGRect(x: 0, y: 0, width: 44, height: 40); m.alignmentMode = .center; m.contentsScale = s
@@ -235,12 +231,6 @@ final class BotView: NSView {
   private func ease(_ secs: Double, _ body: () -> Void) {
     CATransaction.begin(); CATransaction.setAnimationDuration(secs)
     CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut)); body(); CATransaction.commit()
-  }
-  private var lookDeg: CGFloat = 0
-  /// Tilt the head toward the cursor (degrees, positive = toward the left).
-  func puppetLook(_ deg: CGFloat) {
-    guard let look = lookLayer, abs(deg - lookDeg) > 0.3 else { return }
-    lookDeg = deg; ease(0.25) { look.transform = CATransform3DMakeRotation(deg * .pi / 180, 0, 0, 1) }
   }
   private var leanDeg: CGFloat = 0
   /// While dragged: lean against the pull (dx = points moved this event).
@@ -300,7 +290,7 @@ final class BotView: NSView {
       guard let l else { return }
       let a = CAKeyframeAnimation(keyPath: key)
       a.values = values; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
-      a.isAdditive = key == "transform.rotation.z"   // rotations stack on cursor-look / drag lean / tricks
+      a.isAdditive = key == "transform.rotation.z"   // rotations stack on drag lean / tricks
       if let times { a.keyTimes = times.map { NSNumber(value: $0) } }
       l.add(a, forKey: key)
     }
@@ -1366,14 +1356,10 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if abs(g - bot.lastGlow) > 0.05 { bot.glowStrength = g; bot.lastGlow = g; bot.needsDisplay = true }
     bubble.tick()
   }
-  /// 20 Hz: head follows the cursor; idle tricks every 30-60 s.
+  /// Idle tricks every 30-60 s.
   func puppetTick() {
-    guard !hidden, panel != nil else { return }
+    guard !hidden else { return }
     let now = Date().timeIntervalSince1970
-    let m = NSEvent.mouseLocation, o = panel.frame.origin
-    let dx = m.x - (o.x + bot.frame.midX), dy = m.y - (o.y + bot.frame.minY + bot.frame.height * 0.65)
-    let near = hypot(dx, dy) < 700 && displayState != "sleep"
-    bot.puppetLook(near ? max(-9, min(9, -dx / 25)) : 0)   // cursor on the left tilts the head left
     if displayState != "idle" { nextTrickAt = now + .random(in: 30...60); return }
     if now >= nextTrickAt {
       if nextTrickAt > 0 { bot.puppetTrick(.random(in: 0...2)) }

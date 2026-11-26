@@ -13,7 +13,7 @@ cp -R packs/reaper/ ~/.config/jester/bots/reaper/ && jester bot reaper
 Not bundled into Jester.app (build.sh copies only jester and pixel).
 
 ## Extras (done)
-- [x] Looks at your cursor: head and hood tilt toward the mouse (reuse the jester rig's cursor tracking).
+- [ ] ~~Looks at your cursor~~: removed, not worth the CPU.
 - [x] Reacts when dragged: leans against the pull, wobbles when let go.
 - [x] Click reaction: quick squish or spin before jumping to the session.
 - [x] Idle tricks: every 30-60 s a random stretch, yawn-slump or look-around.
