@@ -33,6 +33,9 @@ func mtime(_ path: String) -> Double {
 }
 
 // MARK: bot pack
+/// One piece of a puppet pack. frame and pivot are in canvas pixels, y down (as drawn in the source image).
+struct PuppetPart { var name: String; var image: CGImage; var frame: CGRect; var pivot: CGPoint }
+
 struct Pack {
   var name = ""
   var scale: CGFloat = 4
@@ -44,6 +47,8 @@ struct Pack {
   var stamp: Double = 0
   var dir = ""
   var rig: String?          // "jester": procedural vector rig drawn every display frame instead of frames
+  var puppet: [PuppetPart] = []   // "puppet": cut-out parts that BotView animates with Core Animation
+  var puppetCanvas = CGSize.zero
 
   func anim(_ state: String) -> [CGImage] {
     if let f = frames[state], !f.isEmpty { return f }
@@ -95,6 +100,19 @@ struct Pack {
     }
     if let sz = m["size"] as? [Int], sz.count == 2 { w = sz[0]; h = sz[1] }
     var pngSize = NSSize.zero
+    // "puppet": {"canvas": [w, h], "parts": [{"name", "png", "x", "y", "pivot": [x, y]}]}, drawn in list order
+    if let pj = m["puppet"] as? [String: Any], let c = pj["canvas"] as? [Double], c.count == 2 {
+      p.puppetCanvas = CGSize(width: c[0], height: c[1]); pngSize = p.puppetCanvas
+      for d in (pj["parts"] as? [[String: Any]]) ?? [] {
+        guard let png = d["png"] as? String, let ns = NSImage(contentsOfFile: dir + "/" + png),
+              let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) else { log("puppet: bad part \(d)"); continue }
+        let x = d["x"] as? Double ?? 0, y = d["y"] as? Double ?? 0
+        let pv = d["pivot"] as? [Double] ?? [x, y]
+        p.puppet.append(PuppetPart(name: d["name"] as? String ?? png, image: cg,
+                                   frame: CGRect(x: x, y: y, width: Double(cg.width), height: Double(cg.height)),
+                                   pivot: CGPoint(x: pv[0], y: pv.count > 1 ? pv[1] : y)))
+      }
+    }
 
     func pixelImage(_ items: [Any]) -> CGImage? {
       guard w > 0, h > 0 else { return nil }
@@ -134,7 +152,7 @@ struct Pack {
       p.frames[state] = imgs
     }
     p.size = w > 0 ? NSSize(width: w, height: h) : pngSize
-    if p.rig == nil, p.frames["idle"]?.isEmpty ?? true { log("pack \(p.name): no idle frames"); return nil }
+    if p.rig == nil, p.puppet.isEmpty, p.frames["idle"]?.isEmpty ?? true { log("pack \(p.name): no idle frames"); return nil }
     log("pack loaded: \(p.name) from \(dir) states=\(p.frames.keys.sorted())")
     return p
   }
@@ -156,6 +174,110 @@ final class BotView: NSView {
       host.addSublayer(L.root); rigLayers = L
     }
     rigLayers?.update(rig)
+  }
+
+  // MARK: puppet packs
+  // Cut-out parts (body, head, arms, ...) as layers under one root. Core Animation plays the motion loops on the
+  // GPU at the display's refresh rate: no per-frame CPU work, and memory is just the part images.
+  private var puppetLayer: CALayer?, markLayer: CATextLayer?
+  private var partLayers: [String: CALayer] = [:], tintLayers: [CALayer] = []
+  private var puppetY: CGFloat = 0, markPos = CGPoint.zero
+  func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor) {
+    puppetLayer?.removeFromSuperlayer(); markLayer?.removeFromSuperlayer()
+    puppetLayer = nil; markLayer = nil; partLayers = [:]; tintLayers = []
+    guard !parts.isEmpty, canvas.height > 0 else { return }
+    wantsLayer = true   // the pack loads before this view joins the (layer-backed) window, so no layer exists yet
+    guard let host = layer else { return }
+    image = nil
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    // ponytail: backing scale read once; moving to a display with a different scale keeps the old one until the next reload
+    let s = window?.backingScaleFactor ?? 2
+    let inner = bounds.insetBy(dx: 10, dy: 10)
+    let h = inner.height * 0.86, f = h / canvas.height, w = canvas.width * f   // top 14% is room for the mark
+    let root = CALayer()
+    root.anchorPoint = CGPoint(x: 0.5, y: 0)   // pivot at the feet
+    root.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+    puppetY = inner.minY; root.position = CGPoint(x: inner.midX, y: puppetY)
+    root.shadowColor = accent.cgColor; root.shadowRadius = 6; root.shadowOpacity = 0.55; root.shadowOffset = .zero
+    for part in parts {
+      let fr = part.frame, l = CALayer()
+      l.bounds = CGRect(x: 0, y: 0, width: fr.width * f, height: fr.height * f)
+      l.anchorPoint = CGPoint(x: (part.pivot.x - fr.minX) / fr.width, y: 1 - (part.pivot.y - fr.minY) / fr.height)
+      l.position = CGPoint(x: part.pivot.x * f, y: (canvas.height - part.pivot.y) * f)
+      l.contents = part.image; l.contentsGravity = .resize; l.minificationFilter = .trilinear; l.contentsScale = s
+      let tint = CALayer(); tint.frame = l.bounds; tint.backgroundColor = NSColor.systemRed.cgColor; tint.opacity = 0
+      let mask = CALayer(); mask.frame = l.bounds; mask.contents = part.image; mask.contentsGravity = .resize; tint.mask = mask
+      l.addSublayer(tint); tintLayers.append(tint)
+      root.addSublayer(l); partLayers[part.name] = l
+    }
+    let m = CATextLayer()
+    m.bounds = CGRect(x: 0, y: 0, width: 44, height: 40); m.alignmentMode = .center; m.contentsScale = s
+    m.font = NSFont.systemFont(ofSize: 26, weight: .black); m.fontSize = 26
+    m.shadowColor = .black; m.shadowOpacity = 0.85; m.shadowRadius = 1.5; m.shadowOffset = .zero
+    markPos = CGPoint(x: min(inner.maxX - 18, inner.midX + w * 0.5), y: inner.minY + h * 0.86)
+    m.position = markPos
+    host.addSublayer(root); host.addSublayer(m)
+    puppetLayer = root; markLayer = m
+  }
+  /// Motions use the part names "head", "armL", "armR", "chain" when present; any other part just rides on the root.
+  /// Angles are degrees, positive = counter-clockwise (an arm on the right side swings out and up).
+  func setPuppetState(_ state: String) {
+    guard let p = puppetLayer, let m = markLayer else { return }
+    CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+    ([p, m] + tintLayers + Array(partLayers.values)).forEach { $0.removeAllAnimations() }
+    func loop(_ l: CALayer?, _ key: String, _ values: [CGFloat], _ dur: Double, times: [Double]? = nil) {
+      guard let l else { return }
+      let a = CAKeyframeAnimation(keyPath: key)
+      a.values = values; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
+      if let times { a.keyTimes = times.map { NSNumber(value: $0) } }
+      l.add(a, forKey: key)
+    }
+    func rot(_ l: CALayer?, _ degs: [CGFloat], _ dur: Double, times: [Double]? = nil) {
+      loop(l, "transform.rotation.z", degs.map { $0 * .pi / 180 }, dur, times: times)
+    }
+    let head = partLayers["head"], armL = partLayers["armL"], armR = partLayers["armR"], chain = partLayers["chain"]
+    let y = puppetY, my = markPos.y
+    let gold = NSColor(srgbRed: 1, green: 0.84, blue: 0.4, alpha: 1), orange = NSColor(srgbRed: 0.95, green: 0.5, blue: 0.2, alpha: 1)
+    var mark = "", color = NSColor.white
+    p.opacity = 1; m.opacity = 1
+    switch state {
+    case "thinking":   // head cocked, claw fidgets, "?" floats
+      rot(p, [3, 4, 3, 2, 3], 1.5); rot(head, [8, 10, 8, 6, 8], 1.5)
+      rot(armR, [18, 26, 18], 1.5); rot(armL, [0, -3, 0], 1.5); rot(chain, [3, 6, 3], 1.5)
+      mark = "?"; loop(m, "position.y", [my, my + 4, my, my - 4, my], 1.5); loop(m, "transform.scale", [1, 1.15, 1], 1.5)
+    case "working":   // hops while both hands type, head nods
+      rot(p, [-2, -1, -2], 0.6)
+      loop(p, "position.y", [y, y + 3, y], 0.3); loop(p, "transform.scale.y", [0.97, 1, 0.97], 0.3)
+      rot(head, [0, -4, 0], 0.3); rot(armR, [12, 30, 12], 0.3); rot(armL, [-30, -12, -30], 0.3); rot(chain, [-4, 4, -4], 0.3)
+      mark = "•••"; color = orange; loop(m, "opacity", [0.3, 1, 0.3], 0.9)
+    case "waiting", "remind":   // waves the claw over his head
+      rot(p, [3, 0, -3, 0, 3], 0.8); rot(head, [6, 3, 6], 0.8)
+      rot(armR, [135, 110, 135, 110, 135], 0.8); rot(armL, [-6, -3, -6], 0.8); rot(chain, [-6, 6, -6], 0.8)
+      mark = "!"; color = orange; loop(m, "transform.scale", [1, 1.2, 1, 1.2, 1], 0.8)
+    case "done":   // crouch, jump with both arms up, land
+      let t: [Double] = [0, 0.15, 0.4, 0.65, 0.8, 1]
+      loop(p, "position.y", [y, y, y + 30, y, y, y], 1.5, times: t)
+      loop(p, "transform.scale.y", [1, 0.92, 1.04, 1.04, 0.92, 1], 1.5, times: t)
+      rot(p, [0, 0, 5, -5, 0, 0], 1.5, times: t); rot(head, [0, 3, -5, -5, 3, 0], 1.5, times: t)
+      rot(armR, [5, 15, 115, 115, 15, 5], 1.5, times: t); rot(armL, [-5, -15, -105, -105, -15, -5], 1.5, times: t)
+      rot(chain, [0, 0, 12, -12, 0, 0], 1.5, times: t)
+      mark = "✦"; color = gold; loop(m, "transform.scale", [0.7, 1.3, 0.7], 0.75); loop(m, "opacity", [0.5, 1, 0.5], 0.75)
+    case "error":   // trembling, head down, arms out, red flicker
+      rot(p, [-6, -4, -8, -6], 0.35); rot(head, [-12, -9, -15, -12], 0.35)
+      rot(armL, [-25, -20, -25], 0.35); rot(armR, [25, 20, 25], 0.35)
+      tintLayers.forEach { loop($0, "opacity", [0.12, 0.3, 0.12], 1) }
+      mark = "✗"; color = .systemRed
+    case "sleep":   // slumped, head drooping, slow breathing
+      rot(p, [4, 4], 1); loop(p, "transform.scale.y", [0.97, 0.955, 0.97], 3)
+      rot(head, [14, 17, 14], 3); rot(armL, [3, 4, 3], 3); rot(armR, [-3, -4, -3], 3); rot(chain, [5, 5], 1)
+      p.opacity = 0.8
+      mark = "z"; loop(m, "position.y", [my - 6, my + 12], 2.5); loop(m, "opacity", [1, 0], 2.5); loop(m, "transform.scale", [0.7, 1.3], 2.5)
+    default:   // idle: slow breathing sway, head and arms lag behind, chain swings
+      rot(p, [0, 1.2, 0, -1.2, 0], 2)
+      loop(p, "transform.scale.y", [1, 0.985, 1, 0.985, 1], 2); loop(p, "transform.scale.x", [1, 1.01, 1, 1.01, 1], 2)
+      rot(head, [0, -1.5, 0, 1.5, 0], 2); rot(armL, [-2, 2, -2], 2); rot(armR, [2, -2, 2], 2); rot(chain, [0, 4, 0, -4, 0], 2)
+    }
+    m.string = mark; m.foregroundColor = color.cgColor
   }
   var lastGlow: CGFloat = -1
   var glow: NSColor = .clear
@@ -669,7 +791,10 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   func reloadPack(force: Bool) {
     guard let dir = Pack.locate(packName) ?? Pack.locate("jester") ?? Pack.locate("pixel") else { return }
     if !force && dir == pack.dir && Pack.stampOf(dir) == pack.stamp { return }
-    if let p = Pack.load(dir) { pack = p; frameIdx = 0; layoutBot(); setupRig() }
+    if let p = Pack.load(dir) {
+      pack = p; frameIdx = 0; layoutBot(); setupRig()
+      bot.setPuppet(p.puppet, canvas: p.puppetCanvas, accent: p.accent); bot.setPuppetState(displayState)
+    }
   }
   /// Rig packs redraw on the display link (120 Hz on ProMotion, 144 Hz on the monitor); sprite packs keep the 20 Hz timer.
   func setupRig() {
@@ -965,7 +1090,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if let t = transientText, now < transientUntil { text = t; if state == "sleep" { state = "idle" } }
     if state == "sleep" && !reminders.isEmpty { state = "remind" }
     bubblePid = pid
-    if state != displayState { displayState = state; frameIdx = 0 }
+    if state != displayState { displayState = state; frameIdx = 0; bot.setPuppetState(state) }
     bot.sleeping = state == "sleep"
     setBubble(text)
   }
@@ -1130,7 +1255,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
   // MARK: animation + mouse
   func animate() {
-    if bot.rig != nil { bot.setFrameOrigin(NSPoint(x: bot.frame.origin.x, y: 0)); bubble.tick(); return }
+    if bot.rig != nil || !pack.puppet.isEmpty { bot.setFrameOrigin(NSPoint(x: bot.frame.origin.x, y: 0)); bubble.tick(); return }
     let now = Date().timeIntervalSince1970
     let frames = pack.anim(displayState)
     guard !frames.isEmpty else { return }
