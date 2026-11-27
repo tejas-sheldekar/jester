@@ -1,4 +1,4 @@
-// Builds the "reaper" Jester puppet pack from source.png: cuts the character out with Vision, splits it into
+// Builds the "skully" Jester puppet pack from source.png: cuts the character out with Vision, splits it into
 // parts (body, chain, arms, head) that the app rotates around their joints, and fills the hoodie hidden behind
 // each part so no holes show when it moves. Writes <part>.png + bot.json.
 // Run: swift make.swift   (re-run after replacing source.png; part polygons are in source.png pixels, y down)
@@ -132,8 +132,9 @@ guard let br = save(body, "body") else { fatalError("empty body") }
 entries.insert(["name": "body", "png": "body.png", "x": Double(br.minX), "y": Double(br.minY),
                 "pivot": [Double(br.midX), Double(br.maxY)]], at: 0)
 
-let manifest: [String: Any] = ["name": "reaper", "puppet": ["canvas": [Double(CGFloat(W) * f), Double(OUT_H)], "parts": entries],
-                               "size": [130, 175], "scale": 1, "accent": [217, 115, 46], "states": [String: Any]()]
+let manifest: [String: Any] = ["name": "skully", "puppet": ["canvas": [Double(CGFloat(W) * f), Double(OUT_H)], "parts": entries],
+                               "size": [130, 175], "scale": 1,
+                               "sounds": ["done": "sounds/toll.wav", "waiting": "sounds/rattle.wav", "error": "sounds/thud.wav", "click": "sounds/clack.wav", "drag": "sounds/jingle.wav", "trick": "sounds/ooo.wav"], "accent": [217, 115, 46], "states": [String: Any]()]
 try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
   .write(to: URL(fileURLWithPath: dir + "/bot.json"))
 print("wrote \(entries.count) parts + bot.json to \(dir)")

@@ -49,6 +49,7 @@ struct Pack {
   var rig: String?          // "jester": procedural vector rig drawn every display frame instead of frames
   var puppet: [PuppetPart] = []   // "puppet": cut-out parts that BotView animates with Core Animation
   var puppetCanvas = CGSize.zero
+  var sounds: [String: NSSound] = [:]   // "sounds": {"done"|"waiting"|"error"|"click"|"drag"|"trick": "file.wav"}, replaces built-in sfx
 
   func anim(_ state: String) -> [CGImage] {
     if let f = frames[state], !f.isEmpty { return f }
@@ -74,6 +75,9 @@ struct Pack {
     p.rig = m["rig"] as? String
     p.scale = CGFloat(m["scale"] as? Double ?? 4); p.fps = m["fps"] as? Double ?? 6; p.bob = CGFloat(m["bob"] as? Double ?? 2)
     if let a = m["accent"] as? [Double], a.count == 3 { p.accent = NSColor(srgbRed: a[0]/255, green: a[1]/255, blue: a[2]/255, alpha: 1) }
+    for (ev, f) in (m["sounds"] as? [String: String]) ?? [:] {
+      if let snd = NSSound(contentsOfFile: dir + "/" + f, byReference: false) { p.sounds[ev] = snd } else { log("pack: bad sound \(f)") }
+    }
 
     // pixel layers (optional)
     var palette: [Character: (UInt8, UInt8, UInt8)] = [:]
@@ -805,7 +809,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     bubble.onDismiss = { [weak self] in self?.dismissTop() }
     bot.onClick = { [weak self] in
       guard let self else { return }
-      if !self.pack.puppet.isEmpty { self.bot.puppetPoke(); self.sfx("flick") }
+      if !self.pack.puppet.isEmpty { self.bot.puppetPoke(); self.packSfx("click", self.sfx("flick")) }
       self.botClicked()
     }
     bot.onDrag = { [weak self] d in
@@ -815,7 +819,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     bot.onDragEnd = { [weak self] in
       guard let self else { return }
       self.savePosition()
-      if !self.pack.puppet.isEmpty { self.bot.puppetDragEnd(); self.sfx("boing") }
+      if !self.pack.puppet.isEmpty { self.bot.puppetDragEnd(); self.packSfx("drag", self.sfx("boing")) }
     }
     bot.menuProvider = { [weak self] in self?.buildMenu() ?? NSMenu() }
     layoutBot()
@@ -899,6 +903,12 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   func sfx(_ name: String) {
     guard sfxAllowed() else { return }
     audio.play(name, gain: name == "tinkle" ? 0.6 : 1, minGap: name == "tinkle" ? 0.7 : 0.12)
+  }
+  /// pack's own sound for an event if it has one, else the built-in fallback
+  func packSfx(_ event: String, _ fallback: @autoclosure () -> Void) {
+    guard let snd = pack.sounds[event] else { return fallback() }
+    guard sfxAllowed() else { return }
+    snd.stop(); snd.volume = audio.volume; snd.play()
   }
   @objc func rigTick() {
     guard let rig = bot.rig, panel != nil else { return }
@@ -1169,9 +1179,9 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
       displayState = state; frameIdx = 0; bot.setPuppetState(state)
       if !pack.puppet.isEmpty {   // a sound on entering a state (the jester rig plays its own)
         switch state {
-        case "done": sfx("whoosh"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in self?.sfx("tada") }
-        case "waiting", "remind": sfx("tinkle")
-        case "error": sfx("thud")
+        case "done": packSfx("done", { self.sfx("whoosh"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self] in self?.sfx("tada") } }())
+        case "waiting", "remind": packSfx("waiting", sfx("tinkle"))
+        case "error": packSfx("error", sfx("thud"))
         default: break
         }
       }
@@ -1362,7 +1372,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     let now = Date().timeIntervalSince1970
     if displayState != "idle" { nextTrickAt = now + .random(in: 30...60); return }
     if now >= nextTrickAt {
-      if nextTrickAt > 0 { bot.puppetTrick(.random(in: 0...2)) }
+      if nextTrickAt > 0 { bot.puppetTrick(.random(in: 0...2)); packSfx("trick", ()) }
       nextTrickAt = now + .random(in: 30...60)
     }
   }
