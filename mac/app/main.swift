@@ -1231,7 +1231,8 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     reminders.append(r)
     let live = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
     log("remind: \(r.key) host=\(r.hostPid) front=\(frontPid)/\(live) text=\(r.text.prefix(80))")
-    if !hidden { NSSound(named: "Tink")?.play() }
+    let ev = r.key.hasPrefix("done") ? "done" : (r.key.hasPrefix("wait") ? "waiting" : "")
+    if !hidden { packSfx(ev, _ = NSSound(named: "Tink")?.play()) }
     maybeSpeak(r)
   }
 
