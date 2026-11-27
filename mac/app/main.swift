@@ -49,6 +49,7 @@ struct Pack {
   var rig: String?          // "jester": procedural vector rig drawn every display frame instead of frames
   var puppet: [PuppetPart] = []   // "puppet": cut-out parts that BotView animates with Core Animation
   var puppetCanvas = CGSize.zero
+  var orb: NSColor?, eyes: [CGPoint] = [], bats = false   // puppet extras: wisp orb + eye glow in orb colour, bats on done
   var sounds: [String: NSSound] = [:]   // "sounds": {"done"|"waiting"|"error"|"click"|"drag"|"trick": "file.wav"}, replaces built-in sfx
 
   func anim(_ state: String) -> [CGImage] {
@@ -75,6 +76,9 @@ struct Pack {
     p.rig = m["rig"] as? String
     p.scale = CGFloat(m["scale"] as? Double ?? 4); p.fps = m["fps"] as? Double ?? 6; p.bob = CGFloat(m["bob"] as? Double ?? 2)
     if let a = m["accent"] as? [Double], a.count == 3 { p.accent = NSColor(srgbRed: a[0]/255, green: a[1]/255, blue: a[2]/255, alpha: 1) }
+    if let o = m["orb"] as? [Double], o.count == 3 { p.orb = NSColor(srgbRed: o[0]/255, green: o[1]/255, blue: o[2]/255, alpha: 1) }
+    p.eyes = ((m["eyes"] as? [[Double]]) ?? []).filter { $0.count == 2 }.map { CGPoint(x: $0[0], y: $0[1]) }   // canvas px, y down
+    p.bats = m["bats"] as? Bool ?? false
     for (ev, f) in (m["sounds"] as? [String: String]) ?? [:] {
       if let snd = NSSound(contentsOfFile: dir + "/" + f, byReference: false) { p.sounds[ev] = snd } else { log("pack: bad sound \(f)") }
     }
@@ -187,9 +191,12 @@ final class BotView: NSView {
   private var leanLayer: CALayer?, groundLayer: CALayer?   // reactions stack on top of state loops
   private var partLayers: [String: CALayer] = [:], tintLayers: [CALayer] = []
   private var puppetY: CGFloat = 0, markPos = CGPoint.zero
-  func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor) {
-    [leanLayer, markLayer, groundLayer].forEach { $0?.removeFromSuperlayer() }
+  private var orbBob: CALayer?, orbLayer: CALayer?, orbCore: CALayer?, emitter: CAEmitterLayer?
+  private var eyeLayers: [CALayer] = [], orbColor: NSColor?, batsOn = false
+  func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor, orb: NSColor? = nil, eyes: [CGPoint] = [], bats: Bool = false) {
+    [leanLayer, markLayer, groundLayer, orbBob].forEach { $0?.removeFromSuperlayer() }
     puppetLayer = nil; markLayer = nil; leanLayer = nil; groundLayer = nil; partLayers = [:]; tintLayers = []
+    orbBob = nil; orbLayer = nil; orbCore = nil; emitter = nil; eyeLayers = []; orbColor = orb; batsOn = bats
     guard !parts.isEmpty, canvas.height > 0 else { return }
     wantsLayer = true   // the pack loads before this view joins the (layer-backed) window, so no layer exists yet
     guard let host = layer else { return }
@@ -230,6 +237,99 @@ final class BotView: NSView {
     m.position = markPos
     host.addSublayer(ground); host.addSublayer(lean); host.addSublayer(m)
     puppetLayer = root; markLayer = m; leanLayer = lean; groundLayer = ground
+    guard let c = orb else { return }
+    // eye glow: dots inside the head layer, so they follow every head tilt
+    if let head = partLayers["head"], let fr = parts.first(where: { $0.name == "head" })?.frame {
+      for e in eyes {
+        let d = CALayer(), r = 9 * f
+        d.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2); d.cornerRadius = r
+        d.position = CGPoint(x: (e.x - fr.minX) * f, y: (fr.maxY - e.y) * f)
+        d.shadowRadius = 4; d.shadowOpacity = 1; d.shadowOffset = .zero
+        head.addSublayer(d); eyeLayers.append(d)
+      }
+    }
+    // wisp orb: GPU particle flame around a glowing core, floating at his right hand
+    let bob = CALayer(); bob.position = CGPoint(x: min(inner.maxX - 4, inner.midX + w * 0.5 + 4), y: inner.minY + h * 0.42)
+    let ba = CABasicAnimation(keyPath: "position.y"); ba.byValue = 7; ba.duration = 1.7; ba.autoreverses = true
+    ba.repeatCount = .infinity; ba.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); bob.add(ba, forKey: "bob")
+    let o = CALayer(), core = CALayer(), em = CAEmitterLayer()
+    core.bounds = CGRect(x: 0, y: 0, width: 8, height: 8); core.cornerRadius = 4
+    core.shadowRadius = 6; core.shadowOpacity = 1; core.shadowOffset = .zero
+    em.emitterShape = .circle; em.emitterSize = CGSize(width: 8, height: 8); em.renderMode = .additive
+    let cell = CAEmitterCell(); cell.name = "flame"; cell.contents = BotView.glowDot
+    cell.birthRate = 50; cell.lifetime = 0.75; cell.lifetimeRange = 0.25   // ~38 live particles
+    cell.velocity = 4; cell.velocityRange = 4; cell.emissionRange = .pi * 2; cell.yAcceleration = 30   // y up: flames rise
+    cell.scale = 0.6; cell.scaleSpeed = -0.7; cell.alphaSpeed = -1.2
+    em.emitterCells = [cell]
+    o.addSublayer(em); o.addSublayer(core); bob.addSublayer(o); host.addSublayer(bob)
+    orbBob = bob; orbLayer = o; orbCore = core; emitter = em
+  }
+  static let glowDot: CGImage? = {   // 32 px soft white dot, tinted per particle by the cell colour
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    guard let ctx = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+          let g = CGGradient(colorsSpace: cs, colors: [CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0)] as CFArray, locations: [0, 1])
+    else { return nil }
+    ctx.drawRadialGradient(g, startCenter: CGPoint(x: 16, y: 16), startRadius: 0, endCenter: CGPoint(x: 16, y: 16), endRadius: 16, options: [])
+    return ctx.makeImage()
+  }()
+  static let batPath: CGPath = {   // half-wing outline, mirrored; ~25 x 12 pt
+    let half: [CGPoint] = [(0, 2), (1, 3.2), (1.6, 1.6), (3.5, 2.6), (7, 4), (6, 1), (5, -0.5), (4, 0.6), (3, -1.2), (1.8, 0), (0, -2.4)].map { CGPoint(x: $0.0, y: $0.1) }
+    let p = CGMutablePath(), t = CGAffineTransform(scaleX: 1.8, y: 1.8)
+    p.addLines(between: half + half.reversed().map { CGPoint(x: -$0.x, y: $0.y) }, transform: t); p.closeSubpath()
+    return p
+  }()
+  /// Orb + eyes follow the state: sleep = dim ember, waiting = fast pulse, done = flare, error = red flicker.
+  private func spookyState(_ state: String) {
+    guard let base = orbColor else { return }
+    let col = state == "error" ? NSColor.systemRed : base
+    func pulse(_ l: CALayer, _ key: String, _ v: [CGFloat], _ dur: Double) {
+      let a = CAKeyframeAnimation(keyPath: key); a.values = v; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
+      l.add(a, forKey: key)
+    }
+    if let o = orbLayer, let em = emitter, let core = orbCore {
+      em.setValue(col.cgColor, forKeyPath: "emitterCells.flame.color")
+      core.backgroundColor = (col.blended(withFraction: 0.55, of: .white) ?? col).cgColor; core.shadowColor = col.cgColor
+      em.birthRate = state == "sleep" ? 0.2 : (state == "done" ? 2 : 1)
+      o.removeAllAnimations(); o.opacity = state == "sleep" ? 0.55 : 1
+      switch state {
+      case "waiting", "remind": pulse(o, "transform.scale", [1, 1.35, 1], 0.8)
+      case "done": pulse(o, "transform.scale", [1.1, 1.5, 1.1], 0.75)
+      case "error": pulse(o, "opacity", [1, 0.4, 0.9, 0.3, 1], 0.35)
+      default: break
+      }
+    }
+    for e in eyeLayers {
+      e.removeAllAnimations(); e.backgroundColor = (col.blended(withFraction: 0.3, of: .white) ?? col).cgColor; e.shadowColor = col.cgColor
+      switch state {
+      case "sleep": e.opacity = 0.12
+      case "idle", "thinking", "working": e.opacity = 0.8; pulse(e, "opacity", [0.45, 0.9, 0.45], 2.4)
+      default: e.opacity = 1; pulse(e, "opacity", [0.6, 1, 0.6], 0.5)
+      }
+    }
+    if state == "done" && batsOn { releaseBats() }
+  }
+  /// Three bats burst from his hood and flutter off as the bell tolls; each removes itself after.
+  private func releaseBats() {
+    guard let host = superview?.layer ?? layer, let head = partLayers["head"] else { return }   // window root: bats may leave our bounds
+    let start = head.convert(CGPoint(x: head.bounds.midX, y: head.bounds.height * 0.75), to: host)
+    let now = CACurrentMediaTime()
+    for i in 0..<3 {
+      let bat = CAShapeLayer(); bat.path = BotView.batPath; bat.fillColor = NSColor(white: 0.07, alpha: 1).cgColor
+      bat.shadowColor = orbColor?.cgColor; bat.shadowRadius = 2.5; bat.shadowOpacity = 1; bat.shadowOffset = .zero
+      bat.opacity = 0; bat.position = start; host.addSublayer(bat)
+      let k = CGFloat(i)   // all flutter off to the left, under the bubble, each on its own wavy line
+      let path = CGMutablePath(); path.move(to: start)
+      path.addCurve(to: CGPoint(x: start.x - 110 - k * 35, y: start.y + 10 + k * 18),
+                    control1: CGPoint(x: start.x + 10, y: start.y + 30 + k * 6), control2: CGPoint(x: start.x - 55, y: start.y - 25 + k * 15))
+      let fly = CAKeyframeAnimation(keyPath: "position"); fly.path = path; fly.timingFunction = CAMediaTimingFunction(name: .easeIn)
+      let flap = CAKeyframeAnimation(keyPath: "transform.scale.y"); flap.values = [1, 0.25, 1]; flap.duration = 0.11 + Double(i) * 0.015; flap.repeatCount = .infinity
+      let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.1, 0.7, 1]
+      let g = CAAnimationGroup(); g.animations = [fly, flap, fade]; g.duration = 1.4
+      g.beginTime = now + 0.6 + Double(i) * 0.15   // lines up with the flaps in toll.wav
+      bat.add(g, forKey: "fly")
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.4 + Double(i) * 0.15) { bat.removeFromSuperlayer() }
+    }
   }
   // Reactions. Model values change with a short implicit animation, so 20 Hz updates still move at display rate.
   private func ease(_ secs: Double, _ body: () -> Void) {
@@ -346,6 +446,7 @@ final class BotView: NSView {
       rot(head, [0, -1.5, 0, 1.5, 0], 2); rot(armL, [-2, 2, -2], 2); rot(armR, [2, -2, 2], 2); rot(chain, [0, 4, 0, -4, 0], 2)
     }
     m.string = mark; m.foregroundColor = color.cgColor
+    spookyState(state)
   }
   var lastGlow: CGFloat = -1
   var glow: NSColor = .clear
@@ -872,7 +973,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if !force && dir == pack.dir && Pack.stampOf(dir) == pack.stamp { return }
     if let p = Pack.load(dir) {
       pack = p; frameIdx = 0; layoutBot(); setupRig()
-      bot.setPuppet(p.puppet, canvas: p.puppetCanvas, accent: p.accent); bot.setPuppetState(displayState)
+      bot.setPuppet(p.puppet, canvas: p.puppetCanvas, accent: p.accent, orb: p.orb, eyes: p.eyes, bats: p.bats); bot.setPuppetState(displayState)
     }
   }
   /// Rig packs redraw on the display link (120 Hz on ProMotion, 144 Hz on the monitor); sprite packs keep the 20 Hz timer.
@@ -1204,7 +1305,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
     if want != bubble.full {
       // babble the new line, unless the real voice is about to read it
-      if bot.rig != nil || !pack.puppet.isEmpty, (readJSON(CONFIG_DIR + "/config.json")?["babble"] as? Bool) ?? true {
+      if bot.rig != nil || (!pack.puppet.isEmpty && pack.sounds.isEmpty), (readJSON(CONFIG_DIR + "/config.json")?["babble"] as? Bool) ?? true {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
           guard let self, !self.voice.isSpeaking, self.sfxAllowed() else { return }
           self.audio.babble(want.components(separatedBy: "\n").first ?? want)

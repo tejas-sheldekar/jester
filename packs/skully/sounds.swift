@@ -58,10 +58,28 @@ func write(_ name: String, _ raw: [Double], peak: Double = 0.8) {
   print("\(name).wav  \(String(format: "%.2f", Double(b.count) / SR)) s")
 }
 
-// done: low church-bell toll, then a bony clatter
-var toll = buffer(2.6)
+// done: low church-bell toll, then bats flutter off squeaking
+var toll = buffer(2.8)
 strike(&toll, at: 0, freqs: [110, 220, 262, 330, 440, 552, 586, 663], decay: 0.9, gain: 1)
-for (i, t) in [0.55, 0.62, 0.66, 0.74, 0.79].enumerated() { knock(&toll, at: t, tone: 700 + Double(i) * 90, gain: 0.35) }
+for (start, rate, g) in [(0.7, 14.0, 0.35), (0.85, 17.0, 0.25)] {   // two bats: wing flaps = band-limited noise bursts
+  var lp = 0.0, hp = 0.0
+  let s0 = Int(start * SR), n = Int(1.3 * SR)
+  for i in 0..<min(n, toll.count - s0) {
+    let tt = Double(i) / SR, fade = sin(.pi * tt / 1.3)
+    let flap = pow(max(0, sin(2 * .pi * rate * tt)), 6)
+    lp += (noise() - lp) * 0.25; hp = lp   // soft papery whoosh
+    toll[s0 + i] += hp * flap * fade * g
+  }
+}
+for t0 in [0.8, 1.05, 1.3, 1.62, 1.9] {   // squeaks: tiny falling chirps, 7-10 kHz
+  let f0 = Double.random(in: 8000...10000, using: &rng), s0 = Int(t0 * SR), n = Int(0.035 * SR)
+  var ph = 0.0
+  for i in 0..<n {
+    let u = Double(i) / Double(n)
+    ph += 2 * .pi * f0 * (1 - 0.3 * u) / SR
+    toll[s0 + i] += sin(ph) * sin(.pi * u) * 0.12
+  }
+}
 write("toll", toll)
 
 // needs your OK: chain rattle

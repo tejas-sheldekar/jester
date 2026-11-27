@@ -134,7 +134,7 @@ entries.insert(["name": "body", "png": "body.png", "x": Double(br.minX), "y": Do
 
 let manifest: [String: Any] = ["name": "skully", "puppet": ["canvas": [Double(CGFloat(W) * f), Double(OUT_H)], "parts": entries],
                                "size": [130, 175], "scale": 1,
-                               "sounds": ["done": "sounds/toll.wav", "waiting": "sounds/rattle.wav", "error": "sounds/thud.wav", "click": "sounds/clack.wav", "drag": "sounds/jingle.wav", "trick": "sounds/ooo.wav"], "accent": [217, 115, 46], "states": [String: Any]()]
+                               "sounds": ["done": "sounds/toll.wav", "waiting": "sounds/rattle.wav", "error": "sounds/thud.wav", "click": "sounds/clack.wav", "drag": "sounds/jingle.wav", "trick": "sounds/ooo.wav"], "accent": [217, 115, 46], "orb": [80, 160, 255], "eyes": [[39, 178], [117, 160]], "bats": true, "states": [String: Any]()]
 try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
   .write(to: URL(fileURLWithPath: dir + "/bot.json"))
 print("wrote \(entries.count) parts + bot.json to \(dir)")
