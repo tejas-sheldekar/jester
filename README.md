@@ -14,9 +14,10 @@ so you can go get coffee and still know the moment to come back.
 [![CI](https://github.com/tupesanket1999/jester/actions/workflows/ci.yml/badge.svg)](https://github.com/tupesanket1999/jester/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e8b04a)](LICENSE)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-555)
+![Linux X11](https://img.shields.io/badge/Linux-X11-e8b04a)
 ![Android 8+](https://img.shields.io/badge/Android-8%2B-3ddc84)
 
-[**Install on Mac**](#mac) · [**Download for Android**](https://github.com/tupesanket1999/jester/releases) · [Features](#features) · [FAQ](#faq)
+[**Install on Mac**](#mac) · [**Install on Linux**](#linux) · [**Download for Android**](https://github.com/tupesanket1999/jester/releases) · [Features](#features) · [FAQ](#faq)
 
 </div>
 
@@ -44,11 +45,21 @@ tells you, with a pose and a little sound, exactly when you're needed. Click him
 - **Stays out of the way.** Drag him anywhere; `⌃⌥J` hides him; `⌃Space` dismisses a bubble. No Accessibility
   permission, no account, no server.
 
+### Linux: the same sidekick on X11
+- **Same hooks, same poses, same nudges** as the Mac app, drawn by a Python + cairo port of the rig in a click-through
+  overlay that tiling window managers leave alone (built on i3 with picom; works without a compositor too).
+- **Click to jump back** to the session's terminal window through i3.
+- **Resize him** from the right-click menu or `jester size small|medium|large`.
+- No extra packages beyond GTK 3 for Python, which most desktops already have. [Details](linux/README.md).
+
 ### Android: a jester that floats over every app
 - **Floating overlay.** Drag him anywhere, he snaps to the edge, and his hat tails swing with your finger.
 - **Reminders that are hard to ignore.** He hops with the reminder in a speech bubble until you press Done or Snooze,
   and notifications mirror to your smartwatch.
 - **Share to Jester.** Share text or a screenshot; on-device text recognition turns it into an item.
+- **Any size you like.** A slider and presets from Small to Huge; he resizes live and stays on his edge.
+- **Talk to him your way.** Pick the language the microphone listens for (English, Hindi / Hinglish, Marathi); with a
+  hub, replies show the exact time that was understood so a wrong reminder is obvious at once.
 - **Outfits and moods.** Themes, an automatic outfit by time of day, quiet hours, sound and voice settings.
 - **Works offline.** Exact alarms for cached reminders, and an offline write queue when a hub is connected.
 - **Updates itself.** A notification when a new version is out; one tap downloads it, checks its checksum and
@@ -77,6 +88,18 @@ jester demo              # watch him walk through every state
 Homebrew builds it from source in about a minute. Without Homebrew:
 `git clone https://github.com/tupesanket1999/jester && cd jester/mac && ./install.sh` ([details](mac/README.md)).
 
+### Linux
+Needs X11, Python 3 with GTK 3 bindings (`python3-gi`, `python3-gi-cairo`), Go to build the hook, and
+[Claude Code](https://claude.com/claude-code).
+
+```bash
+git clone https://github.com/tupesanket1999/jester && cd jester/linux && ./install.sh
+jester hooks install     # adds the Claude Code hooks (appends to your settings, with a backup)
+jester demo              # watch him walk through every state
+```
+
+The installer prints the lines to add to your i3 and picom config; it never edits them ([details](linux/README.md)).
+
 ### Android
 1. Download the newest `jester-android-*.apk` from [Releases](https://github.com/tupesanket1999/jester/releases).
 2. Open it and allow installs from your browser or files app.
@@ -91,21 +114,21 @@ Claude Code ──hook event──▶ jester-hook ──▶ ~/.cache/jester/sess
 ```
 
 The hook only writes small local state files (event, tool, timestamps, short snippets) and exits in milliseconds. The app
-watches those files and decides what Jester does. On Android the same rig is ported to Kotlin and drawn over other
-apps with a system overlay.
+watches those files and decides what Jester does. The same rig is ported to Kotlin for Android (drawn over other apps
+with a system overlay) and to Python for Linux.
 
 ## FAQ
 
 **Does it read my code or send my prompts anywhere?**
-No. The hook keeps a small state file per session on your Mac (`~/.cache/jester`): event, tool name, project folder,
+No. The hook keeps a small state file per session on your computer (`~/.cache/jester`): event, tool name, project folder,
 a short snippet of your last prompts and Claude's last reply. Nothing leaves your machine except the optional "resume"
 summary, which runs through your own local `claude` CLI under your own account, and a hub only if you configure one.
 There's no telemetry. The Android app checks GitHub Releases for a new version about once a day (a plain request to
 `api.github.com`, nothing about you is sent); you can turn that off on the Me screen.
 
 **Will it slow my machine down?**
-On Mac he draws from pre-rendered sprite cutouts, so it's light. On Android he uses about a third of one CPU core
-while on screen, and a lower calm frame rate plus an eco mode are coming next.
+On Mac and Linux he draws from pre-rendered sprite cutouts, so it's light. On Android he runs at a calm 20 fps (15 asleep)
+and only speeds up for flips and juggling; eco mode on the Me screen lowers that further.
 
 **Does the Android app need the Mac app?**
 No, each works on its own. The Android app doesn't see your Claude Code sessions unless you run a hub.
@@ -115,14 +138,14 @@ Yes: `"sfx": "off"` and `"voice": "off"` in `~/.config/jester/config.json` on Ma
 on Android.
 
 ## Roadmap
-- Android eco mode and a lower idle frame rate
 - Notarized Mac app download and a Homebrew core formula
-- Linux (X11) port
+- Linux: Wayland, hub reminders and the Ask box
 - Gallery of community mascots
 
 ## Contributing
 Issues, ideas and new mascots are welcome. Keep pull requests small and make sure the tests pass
-(`cd android && ./gradlew :app:testDebugUnitTest`) and the Mac app compiles (`cd mac && ./install.sh`).
+(`cd android && ./gradlew :app:testDebugUnitTest`, `python3 -m unittest discover -s linux/tests -p 'test_*.py'`) and the
+Mac app compiles (`cd mac && ./install.sh`).
 To regenerate the README media: `swiftc -O mac/tools/jester-gif/main.swift mac/app/Jester.swift -o /tmp/jgif && /tmp/jgif docs/media/jester.gif && /tmp/jgif --strip docs/media/jester-poses.png`.
 
 ## License

@@ -1,0 +1,207 @@
+#!/bin/bash
+# jester: control the Jester mascot (Linux). on|off|status|hooks|add|hub|bot|bots|forget|demo|voice|size|hide|show|toggle
+set -uo pipefail
+UNIT="jester.service"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SYSTEMCTL="${JESTER_SYSTEMCTL:-systemctl}"
+# Stable hook path: next to this script when installed (~/.local/bin), else the install.sh location
+if [ -n "${JESTER_HOOK:-}" ]; then HOOK="$JESTER_HOOK"
+elif [ -x "$HERE/jester-hook" ]; then HOOK="$HERE/jester-hook"
+else HOOK="$HOME/.local/bin/jester-hook"; fi
+if [ -n "${JESTER_SHARE:-}" ]; then SHARE="$JESTER_SHARE"
+elif [ -d "$HERE/../share/jester" ]; then SHARE="$HERE/../share/jester"
+else SHARE="$HOME/.local/share/jester"; fi
+CACHE="$HOME/.cache/jester"
+CONF="$HOME/.config/jester"
+UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+
+unit_installed() {
+  [ -f "$UNIT_DIR/$UNIT" ] || [ -f "/etc/systemd/user/$UNIT" ] || [ -f "/usr/lib/systemd/user/$UNIT" ] || [ -f "/usr/local/lib/systemd/user/$UNIT" ]
+}
+need_unit() {
+  unit_installed && return 0
+  echo "jester: $UNIT is not installed (run linux/install.sh, or start the app by hand: cd ~/.local/share/jester/linux && /usr/bin/python3 -m jester_linux)"
+  return 1
+}
+# cfg_set <key> <json-value>: atomically set one key in config.json (never clobbers a file that is not valid JSON)
+cfg_set() {
+  mkdir -p "$CONF"
+  python3 - "$CONF/config.json" "$1" "$2" <<'PY' || exit 1
+import json, os, sys
+p, k, v = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+try:
+    d = json.load(open(p)) if os.path.exists(p) else {}
+    if not isinstance(d, dict): raise ValueError("not an object")
+except ValueError as e:
+    sys.exit(f"✗ {p} is not valid JSON ({e}); fix it first, nothing changed")
+d[k] = v
+tmp = p + ".jester-tmp"
+with open(tmp, "w") as f: json.dump(d, f, indent=1); f.write("\n")
+os.replace(tmp, p)
+PY
+}
+# cfg_get <key> <default>
+cfg_get() {
+  python3 -c 'import json,sys;v=json.load(open(sys.argv[1])).get(sys.argv[2],sys.argv[3]);print(str(v).lower() if isinstance(v,bool) else v)' "$CONF/config.json" "$1" "$2" 2>/dev/null || echo "$2"
+}
+
+case "${1:-status}" in
+  add|note)
+    shift; text="$*"; [ -z "$text" ] && { echo 'usage: jester add "buy milk tomorrow 6pm"'; exit 1; }
+    mkdir -p "$CACHE/outbox"; chmod 700 "$CACHE/outbox"
+    python3 -c 'import json,sys,time,os;p=os.path.join(sys.argv[1],"%d-%d.json"%(time.time()*1000,os.getpid()));fd=os.open(p,os.O_WRONLY|os.O_CREAT,0o600);os.write(fd,json.dumps({"kind":"inbox","text":sys.argv[2][:500],"ts":time.time()}).encode());os.close(fd)' "$CACHE/outbox" "$text"
+    [ -f "$CONF/hub.json" ] && echo "📝 queued for Jester (sent within ~10 s): $text" || echo "📝 queued; it will be sent once the hub is set up (jester hub setup <url>)" ;;
+  hub)
+    case "${2:-status}" in
+      setup)
+        url="${3:-}"; [ -z "$url" ] && { echo "usage: jester hub setup https://your-hub.example.com"; exit 1; }
+        mkdir -p "$CONF"; printf '{"url": "%s"}\n' "${url%/}" > "$CONF/hub.json"
+        # The token is read without echo and goes to secret-tool / a 0600 file via stdin, never a command line.
+        printf "Paste this device's token (hidden): "; IFS= read -rs token; echo
+        if [ -z "$token" ]; then echo "✗ no token entered; hub url saved, token not set"; exit 1; fi
+        if command -v secret-tool >/dev/null 2>&1 && printf '%s' "$token" | secret-tool store --label="Jester hub token" service jester-hub account jester 2>/dev/null; then
+          rm -f "$CONF/token"; echo "✓ token saved in the keyring (service jester-hub)"
+        else
+          ( umask 077; printf '%s\n' "$token" > "$CONF/token" ); chmod 600 "$CONF/token"
+          echo "✓ token saved in $CONF/token (mode 0600; install libsecret-tools to use the keyring instead)"
+        fi
+        unset token
+        if unit_installed && "$SYSTEMCTL" --user is-active --quiet "$UNIT" 2>/dev/null; then "$SYSTEMCTL" --user restart "$UNIT" >/dev/null 2>&1; fi
+        echo "✓ hub: ${url%/}" ;;
+      status)
+        [ -f "$CONF/hub.json" ] || { echo "hub: not set up (optional: jester hub setup <url>, see docs/HUB_API.md)"; exit 0; }
+        url=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["url"])' "$CONF/hub.json")
+        echo "hub: $url"
+        if command -v secret-tool >/dev/null 2>&1 && secret-tool lookup service jester-hub >/dev/null 2>&1; then echo "token: in the keyring"
+        elif [ -s "$CONF/token" ]; then echo "token: in $CONF/token"
+        else echo "token: MISSING"; fi
+        echo "health: $(curl -s -m 5 "$url/health" | head -c 300)"
+        echo "outbox: $(ls "$CACHE/outbox" 2>/dev/null | grep -c '\.json$') waiting, $(ls "$CACHE/outbox/failed" 2>/dev/null | grep -c '\.json$') rejected" ;;
+      forget)
+        command -v secret-tool >/dev/null 2>&1 && secret-tool clear service jester-hub >/dev/null 2>&1
+        rm -f "$CONF/hub.json" "$CONF/token"; echo "hub config removed" ;;
+      *) echo "usage: jester hub setup <url>|status|forget"; exit 1 ;;
+    esac ;;
+  hooks)
+    # Add/remove Jester's Claude Code hooks in settings.json (respects CLAUDE_CONFIG_DIR). Appends, never replaces;
+    # backs the file up first; running install twice is a no-op.
+    action="${2:-status}"
+    case "$action" in install|uninstall|status) ;; *) echo "usage: jester hooks install|uninstall|status"; exit 1 ;; esac
+    SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+    python3 - "$action" "$SETTINGS" "$HOOK" <<'PY'
+import json, os, shutil, sys, time
+action, path, hook = sys.argv[1], sys.argv[2], sys.argv[3]
+PLAIN = ["SessionStart", "UserPromptSubmit", "Notification", "Stop", "SessionEnd"]
+TOOL = ["PreToolUse", "PostToolUse", "PostToolUseFailure"]
+def ours(h): return isinstance(h, dict) and "/jester-hook " in str(h.get("command", ""))
+try:
+    data = json.load(open(path)) if os.path.exists(path) else {}
+except ValueError as e:
+    sys.exit(f"✗ {path} is not valid JSON ({e}); fix it first, nothing changed")
+hooks = data.get("hooks", {}) if isinstance(data.get("hooks"), dict) else {}
+present = [ev for ev in PLAIN + TOOL if any(ours(h) for g in hooks.get(ev, []) for h in g.get("hooks", []))]
+if action == "status":
+    print(f"settings: {path}")
+    print(f"jester hooks: {len(present)}/{len(PLAIN + TOOL)} events" + ("" if present else " (run: jester hooks install)"))
+    sys.exit(0)
+changed = False
+if action == "install":
+    if not os.path.exists(hook): print(f"! {hook} not found yet; install Jester first (adding hooks anyway)")
+    for ev in PLAIN + TOOL:
+        if ev in present: continue
+        group = {"hooks": [{"type": "command", "command": f"{hook} {ev}", "timeout": 3}]}
+        if ev in TOOL: group["matcher"] = "*"
+        hooks.setdefault(ev, []).append(group); changed = True
+else:
+    for ev in list(hooks):
+        groups = []
+        for g in hooks[ev]:
+            kept = [h for h in g.get("hooks", []) if not ours(h)]
+            if len(kept) != len(g.get("hooks", [])): changed = True
+            if kept: groups.append({**g, "hooks": kept})
+        if groups: hooks[ev] = groups
+        else: del hooks[ev]
+if not changed:
+    print("✓ nothing to change (" + ("already installed" if action == "install" else "no jester hooks found") + f") in {path}")
+    sys.exit(0)
+if os.path.exists(path):
+    backup, n = f"{path}.bak-{time.strftime('%Y%m%d-%H%M%S')}", 1
+    while os.path.exists(backup): backup, n = f"{path}.bak-{time.strftime('%Y%m%d-%H%M%S')}-{n}", n + 1
+    shutil.copy2(path, backup); print(f"• backup: {backup}")
+os.makedirs(os.path.dirname(path), exist_ok=True)
+data["hooks"] = hooks
+if not hooks: data.pop("hooks")
+tmp = path + ".jester-tmp"
+with open(tmp, "w") as f: json.dump(data, f, indent=2); f.write("\n")
+os.replace(tmp, path)
+print(("✓ added Jester hooks for " + str(len(PLAIN + TOOL) - len(present)) + " events" if action == "install"
+       else "✓ removed Jester hooks") + f" in {path}. New Claude Code sessions pick this up.")
+PY
+    ;;
+  voice)
+    v="${2:-status}"
+    case "$v" in
+      off|away|always)
+        cfg_set voice "\"$v\""
+        echo "voice -> $v (away = only when you're not at the keyboard; always = also reads Ask replies; silent 23:00-07:00)" ;;
+      test) mkdir -p "$CACHE"; touch "$CACHE/voice-test"; echo "Jester should speak within a second or two" ;;
+      status) echo "voice: $(cfg_get voice away)" ;;
+      *) echo "usage: jester voice off|away|always|test|status"; exit 1 ;;
+    esac ;;
+  size)
+    v="${2:-}"
+    case "$v" in
+      small) n=0.75 ;; medium) n=1.0 ;; large) n=1.4 ;;
+      "") echo "size: $(cfg_get size 1.0)"; exit 0 ;;
+      *) if [[ "$v" =~ ^([0-9]+\.?[0-9]*|\.[0-9]+)$ ]]; then
+           n=$(python3 -c 'import sys;print(min(2.5,max(0.5,float(sys.argv[1]))))' "$v")
+         else echo "usage: jester size small|medium|large|NUMBER   (0.5-2.5)"; exit 1; fi ;;
+    esac
+    cfg_set size "$n" && echo "size -> $n (small 0.75, medium 1.0, large 1.4; the app picks it up within a second)" ;;
+  hide) cfg_set hidden true && echo "jester: hidden (jester show to bring it back)" ;;
+  show) cfg_set hidden false && echo "jester: visible" ;;
+  toggle)
+    if [ "$(cfg_get hidden false)" = "true" ]; then cfg_set hidden false && echo "jester: visible"
+    else cfg_set hidden true && echo "jester: hidden"; fi ;;
+  on)
+    rm -f "$CACHE/disabled"
+    need_unit || exit 1
+    "$SYSTEMCTL" --user start "$UNIT" || { echo "jester: could not start $UNIT (journalctl --user -u $UNIT)"; exit 1; }
+    echo "jester: on" ;;
+  off)
+    mkdir -p "$CACHE"; touch "$CACHE/disabled"
+    if unit_installed; then "$SYSTEMCTL" --user stop "$UNIT" 2>/dev/null; else echo "(note: $UNIT is not installed, nothing to stop)"; fi
+    echo "jester: off (hooks are no-ops until 'on')" ;;
+  status)
+    if unit_installed; then
+      st=$("$SYSTEMCTL" --user is-active "$UNIT" 2>/dev/null); pid=$("$SYSTEMCTL" --user show -p MainPID --value "$UNIT" 2>/dev/null)
+      echo "service: ${st:-unknown}$([ -n "$pid" ] && [ "$pid" != 0 ] && echo " pid $pid")"
+    else echo "service: not installed (run linux/install.sh)"; fi
+    [ -f "$CACHE/disabled" ] && echo "hooks: disabled" || echo "hooks: enabled"
+    echo "bot: $(cfg_get bot jester)"
+    echo "size: $(cfg_get size 1.0)"
+    [ "$(cfg_get hidden false)" = "true" ] && echo "window: hidden" || echo "window: visible"
+    n=$(ls "$CACHE/sessions" 2>/dev/null | grep -c '\.json$'); echo "sessions tracked: $n"
+    for f in "$CACHE"/sessions/*.json; do [ -f "$f" ] && python3 -c 'import json,sys,time;d=json.load(open(sys.argv[1]));print("  %-24s %-9s %4ds ago  %s"%(d.get("project","?")[:24],d.get("state"),time.time()-d.get("ts",0),d.get("detail","")))' "$f"; done ;;
+  bot)
+    [ -z "${2:-}" ] && { echo "usage: jester bot <name>"; exit 1; }
+    cfg_set bot "$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$2")" && echo "bot -> $2" ;;
+  bots) ls "$CONF/bots" 2>/dev/null; ls "$SHARE/bots" 2>/dev/null ;;
+  forget) rm -rf "$CACHE/sessions" "$CACHE/projects"; echo "forgot sessions, summaries and parked work" ;;
+  demo)
+    # fake session walking through every state (proof without a real Claude run)
+    H="$HOOK"; S="demo-$$"; C="$HOME/demo-project"
+    [ -x "$H" ] || { echo "jester-hook not found at $H (run linux/install.sh)"; exit 1; }
+    j(){ printf '{"session_id":"%s","cwd":"%s"%s}' "$S" "$C" "$1"; }
+    step(){ echo "→ $1"; j "$2" | "$H" "$1"; sleep "${JESTER_DEMO_PAUSE:-${3:-3}}"; }
+    step SessionStart ''
+    step UserPromptSubmit ',"prompt":"add retry to the kafka consumer"'
+    step PreToolUse ',"tool_name":"Bash","tool_input":{"command":"npm test --watch=false"}'
+    step PreToolUse ',"tool_name":"Edit","tool_input":{"file_path":"/x/consumer.ts"}'
+    step Notification ',"notification_type":"permission_prompt","message":"Claude needs your permission"'
+    step PostToolUseFailure ',"tool_name":"Bash"'
+    step Stop ',"last_assistant_message":"Added retry with backoff."' 6
+    step SessionEnd ',"reason":"exit"' 1
+    rm -f "$CACHE/sessions/$S.json"; echo "demo done" ;;
+  *) echo "usage: jester on|off|status|hooks install|uninstall|status|add <text>|hub setup|status|forget|bot <name>|bots|forget|demo|voice off|away|always|test|status|size small|medium|large|NUMBER|hide|show|toggle"; exit 1 ;;
+esac
