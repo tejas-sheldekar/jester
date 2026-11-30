@@ -8,3 +8,5 @@ build/
 android/app/build/
 .idea/
 *.iml
+__pycache__/
+*.pyc

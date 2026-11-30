@@ -15,6 +15,30 @@ jobs:
           export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude" JESTER_HOOK=/usr/local/bin/jester-hook
           ./jester hooks install && ./jester hooks install | grep -q "nothing to change" && ./jester hooks status | grep -q "8/8"
           ./jester hooks uninstall && ./jester hooks status | grep -q "0/8"
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.23' }
+      - name: Hook vet and test
+        working-directory: linux/hook
+        run: go vet ./... && go test ./...
+      - name: Shell syntax
+        working-directory: linux
+        run: bash -n jester install.sh uninstall.sh
+      - name: GTK and cairo for the system Python
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-gi python3-gi-cairo python3-cairo gir1.2-gtk-3.0
+      - name: Python compile and tests
+        run: |
+          /usr/bin/python3 -m py_compile linux/jester_linux/*.py
+          /usr/bin/python3 -m unittest discover -s linux/tests -p 'test_*.py'
+      - name: CLI smoke test
+        working-directory: linux
+        run: |
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude" JESTER_HOOK=/usr/local/bin/jester-hook
+          ./jester hooks install && ./jester hooks install | grep -q "nothing to change" && ./jester hooks status | grep -q "8/8"
+          ./jester hooks uninstall && ./jester hooks status | grep -q "0/8"
   android:
     runs-on: ubuntu-latest
     steps:
