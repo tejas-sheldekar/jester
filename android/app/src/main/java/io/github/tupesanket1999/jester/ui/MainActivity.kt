@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+        JesterApp.get(this).prefs.speechLang.takeIf { it.isNotEmpty() }?.let { i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, it) }
         try { speech.launch(i) } catch (e: ActivityNotFoundException) { speechTarget = null; toast("No speech recognizer on this phone") }
     }
 

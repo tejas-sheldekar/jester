@@ -25,6 +25,14 @@ class JesterView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         get() = rig.zoom
         set(v) { rig.zoom = v; requestLayout(); invalidate() }
 
+    /** User size multiplier (prefs.robotScale, 0.6–2.0) on the default zoom. The rig's sprite bake cache is keyed on zoom. */
+    var scale: Float = 1f
+        set(v) { if (field != v) { field = v; zoom = 0.96f * resources.displayMetrics.density * v } }
+
+    /** Size this view asks for (also used by the overlay before it has been laid out). */
+    val desiredWidth: Int get() = (170f * rig.zoom).toInt()
+    val desiredHeight: Int get() = (205f * rig.zoom + rig.groundPad).toInt()
+
     var state: String = "sleep"
         set(v) { field = v; rig.request(v, tool) }
     var tool: String = ""
@@ -38,16 +46,14 @@ class JesterView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         set(v) { rig.onSound = v }
 
     init {
-        rig.zoom = 0.96f * resources.displayMetrics.density
+        rig.zoom = 0.96f * resources.displayMetrics.density * scale
     }
 
     /** Feed window movement (px, screen coordinates, y-down) so the hat tails swing like on a dragged Mac panel. */
     fun setDragDelta(dx: Float, dy: Float) { dragDx += dx; dragDy += dy }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = (170f * rig.zoom).toInt()
-        val h = (205f * rig.zoom + rig.groundPad).toInt()
-        setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec))
+        setMeasuredDimension(resolveSize(desiredWidth, widthMeasureSpec), resolveSize(desiredHeight, heightMeasureSpec))
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

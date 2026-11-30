@@ -1,5 +1,6 @@
 package io.github.tupesanket1999.jester
 
+import io.github.tupesanket1999.jester.logic.RobotScale
 import io.github.tupesanket1999.jester.notify.Notifier
 import io.github.tupesanket1999.jester.queue.WriteQueue
 import io.github.tupesanket1999.jester.reminders.Alarms
@@ -19,9 +20,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.TimeZone
+import kotlin.math.abs
 
 /** What the hub's AI did for a chat message (shown as chips with Undo where possible). */
-data class ChatAct(val kind: String, val id: String?, val title: String?)
+data class ChatAct(val kind: String, val id: String?, val title: String?, val due: String? = null)
 
 data class ChatLine(
     val fromMe: Boolean, val text: String, val pending: Boolean = false, val opId: String? = null,
@@ -42,6 +44,8 @@ class JesterApp : Application() {
     val tasks = MutableStateFlow<List<TaskLite>>(emptyList())
     /** Bumped when the bot pack changes so the overlay reloads it. */
     val botVersion = MutableStateFlow(0)
+    /** Bumped when prefs.robotScale changes so the overlay resizes live (and Me's slider follows menu changes). */
+    val sizeVersion = MutableStateFlow(0)
     @Volatile var sheetVisible = false
     /** Set when the last chat message was spoken (mic): Jester reads the reply aloud. */
     @Volatile var speakNextReply = false
@@ -79,6 +83,14 @@ class JesterApp : Application() {
         val op = queue.enqueue("POST", "/api/chat", Hub.textBody(text), System.currentTimeMillis())
         chat.update { (it + ChatLine(true, text, pending = true, opId = op.id)).takeLast(40) }
         kick()
+    }
+
+    /** Floating jester size (snapped to RobotScale.STEP); only a real change is saved and resizes the overlay. */
+    fun setRobotScale(v: Float) {
+        val s = RobotScale.snap(v)
+        if (abs(s - prefs.robotScale) < 0.001f) return
+        prefs.robotScale = s
+        sizeVersion.update { it + 1 }
     }
 
     fun capture(text: String) = enqueue("POST", "/api/inbox", Hub.textBody(text))
@@ -122,7 +134,7 @@ class JesterApp : Application() {
         }
         val acts = json.optJSONArray("actions")?.let { a ->
             (0 until a.length()).mapNotNull { i -> a.optJSONObject(i) }.map { o ->
-                ChatAct(o.optString("kind"), o.optString("id").ifEmpty { null }, o.optString("title").ifEmpty { null })
+                ChatAct(o.optString("kind"), o.optString("id").ifEmpty { null }, o.optString("title").ifEmpty { null }, o.optString("due").ifEmpty { null })
             }
         } ?: emptyList()
         val inChat = chat.value.any { it.opId == op.id } // false if the process restarted while it was queued

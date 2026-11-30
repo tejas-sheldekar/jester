@@ -3,6 +3,8 @@ package io.github.tupesanket1999.jester.ui
 import io.github.tupesanket1999.jester.JesterApp
 import io.github.tupesanket1999.jester.bot.BotRepo
 import io.github.tupesanket1999.jester.logic.Looks
+import io.github.tupesanket1999.jester.logic.RobotScale
+import io.github.tupesanket1999.jester.logic.SpeechLang
 import io.github.tupesanket1999.jester.logic.VoiceMode
 import io.github.tupesanket1999.jester.service.RobotService
 import io.github.tupesanket1999.jester.update.CheckResult
@@ -32,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -137,6 +142,8 @@ fun MeScreen(app: JesterApp, onNav: (String) -> Unit) {
                     ValueRow("Jester's voice", p.voiceMode.label) {
                         p.voiceMode = VoiceMode.entries[(p.voiceMode.ordinal + 1) % VoiceMode.entries.size]; bump()
                     }
+                    HorizontalDivider(color = j.hair)
+                    ValueRow("I speak to Jester in", SpeechLang.label(p.speechLang)) { p.speechLang = SpeechLang.next(p.speechLang); bump() }
                     HorizontalDivider(color = j.hair)
                     ValueRow("Quiet hours", "${hm(p.quietStart)} – ${hm(p.quietEnd)}") {
                         TimePickerDialog(ctx, { _, h, m ->
@@ -276,6 +283,39 @@ private fun BotsSection(app: JesterApp) {
             }
         }
         if (msg.isNotEmpty()) Text(msg, color = j.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        SizeCard(app)
+    }
+}
+
+/** Size of the floating jester / bot pack: slider + preset chips. The overlay resizes live (JesterApp.sizeVersion). */
+@Composable
+private fun SizeCard(app: JesterApp) {
+    val j = LocalJ.current
+    @Suppress("UNUSED_VARIABLE") val v = app.sizeVersion.collectAsState().value // recompose when the size changes (also from the menu)
+    val scale = app.prefs.robotScale
+    var drag by remember { mutableStateOf<Float?>(null) } // smooth thumb while dragging; the saved value moves in RobotScale.STEP steps
+    Card {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Size", color = j.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text("${RobotScale.label(scale)} · ${RobotScale.percent(scale)}", color = j.accentInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Slider(
+                value = drag ?: scale,
+                onValueChange = { drag = it; app.setRobotScale(it) },
+                onValueChangeFinished = { drag = null },
+                valueRange = RobotScale.MIN..RobotScale.MAX,
+                colors = SliderDefaults.colors(thumbColor = j.accent, activeTrackColor = j.accent, inactiveTrackColor = j.line),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RobotScale.PRESETS.forEachIndexed { i, (name, value) ->
+                    val sel = RobotScale.label(scale) == name
+                    Text(name, color = if (sel) j.onAccent else j.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1,
+                        modifier = Modifier.weight(1f).popIn(i * 50).background(if (sel) j.accent else j.accentSoft, RoundedCornerShape(50))
+                            .clickable(onClickLabel = "Size $name") { drag = null; app.setRobotScale(value) }.padding(vertical = 8.dp))
+                }
+            }
+        }
     }
 }
 

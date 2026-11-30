@@ -43,7 +43,8 @@ waiting done error remind sleep` (fall back to `idle`). Reference renderer: `mac
 ## AI chat (optional)
 | Method | Path | Body → Response |
 |---|---|---|
-| POST | `/api/chat` | `{ text, key? }` → `{ reply, actions: [{ kind: "added"\|"done"\|"remembered"\|"forgot", id?, title? }] }`. Without AI: `{ reply, actions: [], ai: false }`; plain capture still works via `/api/inbox` |
+| POST | `/api/chat` | `{ text, key? }` → `{ reply, actions: [{ kind: "added"\|"updated"\|"done"\|"remembered"\|"forgot", id?, title?, due? }] }`. `due` (`"YYYY-MM-DD HH:mm"`) is the time the hub understood for an added or moved item; clients show it so a wrong time is obvious. A hub should resolve times with its AI in whatever language the user speaks, keep a short conversation window so "make it 7" moves the last item, and reject impossible or past times. Without AI: `{ reply, actions: [], ai: false }`; plain capture still works via `/api/inbox` |
+| GET | `/api/chatlog` | optional → `{ log: [{ at, text, provider, calls: [{ name, args, result }], reply }] }`: recent chat messages as the hub saw them, for working out why a reminder went wrong |
 | GET | `/api/memory` | → `{ facts: [{ text, source, date }] }` |
 | POST | `/api/memory` | `{ fact, source? }` → `201 { ok }` |
 | POST | `/api/memory/forget` | `{ match }` → `{ removed: number }` |

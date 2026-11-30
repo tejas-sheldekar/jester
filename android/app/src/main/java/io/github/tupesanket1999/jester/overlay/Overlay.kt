@@ -44,6 +44,8 @@ class Overlay(
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val dp = ctx.resources.displayMetrics.density
     private var pack: BotPack = initialPack
+    /** User size multiplier; declared before [body] because makeBody() reads it during construction. */
+    private var scale: Float = prefs.robotScale
     private val audio = JesterAudio()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var jester: JesterView? = null
@@ -99,7 +101,8 @@ class Overlay(
             }
             it.maxFps = prefs.maxFps
             it.eco = prefs.eco
-        } else RobotView(ctx, p).also { robot = it }
+            it.scale = scale
+        } else RobotView(ctx, p).also { robot = it; it.userScale = scale }
     }
 
     private fun applyState() {
@@ -127,11 +130,33 @@ class Overlay(
 
     fun release() { mainHandler.removeCallbacksAndMessages(null); audio.release() }
 
+    /** Resize live (prefs.robotScale changed): re-measure, keep the feet where they were, stay on screen, re-snap to the same edge. */
+    fun applyScale(s: Float) {
+        if (s == scale) return
+        val sw = screenWidth(); val sh = screenHeight()
+        val oldW = root.measuredWidth.takeIf { it > 0 } ?: bodyWidth()
+        val oldH = root.measuredHeight.takeIf { it > 0 } ?: bodyHeight()
+        val right = params.x >= 0 && params.x + oldW / 2 >= sw / 2 // same test as snapToEdge, before the size changes
+        scale = s
+        jester?.scale = s
+        robot?.userScale = s
+        // body.width/root.width stay stale until the next layout pass: measure now so the new size is known
+        root.measure(View.MeasureSpec.makeMeasureSpec(sw, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(sh, View.MeasureSpec.AT_MOST))
+        val w = root.measuredWidth.takeIf { it > 0 } ?: bodyWidth()
+        val h = root.measuredHeight.takeIf { it > 0 } ?: bodyHeight()
+        if (params.x < 0) return // never placed yet: attach() puts it on the right edge with the new size
+        params.x = if (right) maxOf(0, sw - w) else 0
+        params.y = (params.y + oldH - h).coerceIn(0, maxOf(0, sh - h))
+        prefs.robotX = params.x; prefs.robotY = params.y
+        lastX = params.x; lastY = params.y // no hat swing from a resize
+        update()
+    }
+
     private fun bodyWidth(): Int = body.width.takeIf { it > 0 } ?: body.measuredWidth.takeIf { it > 0 }
-        ?: robot?.let { pack.width * it.px } ?: (170f * 0.96f * dp).toInt()
+        ?: robot?.desiredWidth ?: jester?.desiredWidth ?: (170f * 0.96f * dp * scale).toInt()
 
     private fun bodyHeight(): Int = body.height.takeIf { it > 0 } ?: body.measuredHeight.takeIf { it > 0 }
-        ?: robot?.let { pack.height * it.px } ?: (205f * 0.96f * dp + 10f + 12f * 0.96f * dp).toInt()
+        ?: robot?.desiredHeight ?: jester?.desiredHeight ?: (205f * 0.96f * dp * scale + 10f + 12f * 0.96f * dp * scale).toInt()
 
     private fun sfxAllowed(): Boolean {
         if (!prefs.sfx || !attached || root.visibility != View.VISIBLE) return false
