@@ -132,9 +132,10 @@ guard let br = save(body, "body") else { fatalError("empty body") }
 entries.insert(["name": "body", "png": "body.png", "x": Double(br.minX), "y": Double(br.minY),
                 "pivot": [Double(br.midX), Double(br.maxY)]], at: 0)
 
-let manifest: [String: Any] = ["name": "skully", "puppet": ["canvas": [Double(CGFloat(W) * f), Double(OUT_H)], "parts": entries],
-                               "size": [130, 175], "scale": 1,
-                               "sounds": ["done": "sounds/toll.wav", "waiting": "sounds/rattle.wav", "error": "sounds/thud.wav", "click": "sounds/clack.wav", "drag": "sounds/jingle.wav", "trick": "sounds/ooo.wav"], "accent": [217, 115, 46], "orb": [80, 160, 255], "eyes": [[39, 178], [117, 160]], "bats": true, "states": [String: Any]()]
+// only the cut-out layout is ours; every other bot.json key (sounds, orb, voice, lines, ...) is kept as is
+var manifest = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: dir + "/bot.json")))) as? [String: Any] ?? [:]
+manifest["name"] = manifest["name"] ?? "skully"; manifest["size"] = manifest["size"] ?? [130, 175]; manifest["scale"] = manifest["scale"] ?? 1
+manifest["puppet"] = ["canvas": [Double(CGFloat(W) * f), Double(OUT_H)], "parts": entries]
 try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
   .write(to: URL(fileURLWithPath: dir + "/bot.json"))
 print("wrote \(entries.count) parts + bot.json to \(dir)")

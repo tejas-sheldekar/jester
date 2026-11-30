@@ -15,6 +15,38 @@
       160
     ]
   ],
+  "lines": {
+    "break": [
+      "You have toiled for fifty minutes. Stretch, sip some water, rest your eyes. I'll keep watch.",
+      "Even the dead take breaks. Stand up and stretch a little."
+    ],
+    "done": [
+      "The bell has tolled. {p} is finished.",
+      "Psst. {p} is done. Even the bats are impressed.",
+      "Rest easy. {p} has passed peacefully into done.",
+      "{p} is complete. I collected it myself.",
+      "Another task laid to rest. {p} is finished.",
+      "Done, in {p}. No souls were harmed."
+    ],
+    "hub": [
+      "A whisper from beyond: ",
+      "Psst. A reminder: "
+    ],
+    "idle": [
+      "{p} finished long ago. It haunts the terminal, waiting for you.",
+      "Psst. {p} has been done a while. The candles are burning low.",
+      "{p} still waits in the dark. No rush. I have eternity."
+    ],
+    "test": [
+      "Psst. It's Skully. I'll whisper when your tasks are done."
+    ],
+    "wait": [
+      "Psst. {p} is waiting for your yes.",
+      "A little permission, please. {p} cannot move on without you.",
+      "{p} lingers at the gate. It needs your OK.",
+      "Knock knock. {p} needs your say-so."
+    ]
+  },
   "name": "skully",
   "orb": [
     80,
@@ -92,5 +124,10 @@
     "trick": "sounds/ooo.wav",
     "waiting": "sounds/rattle.wav"
   },
-  "states": {}
+  "states": {},
+  "voice": {
+    "name": "com.apple.eloquence.en-US.Sandy",
+    "pitch": 1.0,
+    "rate": 1.0
+  }
 }

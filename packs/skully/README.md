@@ -21,6 +21,10 @@ Not bundled into Jester.app (build.sh copies only jester and pixel).
 - [x] Sounds: own spooky set in `sounds/` (made by `sounds.swift`), mapped per event under `"sounds"` in `bot.json`:
   done=toll, waiting=rattle, error=thud, click=clack, drag release=jingle, idle trick=ooo. Speech babble unchanged.
 - [x] Ground shadow that shrinks while he jumps.
+- [x] Blue wisp orb + glowing eyes (`"orb"`, `"eyes"` in `bot.json`), react to state; bats fly out of the hood on done (`"bats"`).
+- [x] Voice: macOS Sandy (`"voice"`), his own spoken lines (`"lines"`, `{p}` = project name).
+
+`make.swift` only rewrites the `"puppet"` layout in `bot.json`; every other key is kept.
 
 ## Revert to the single-image reaper (pre-parts)
 ```bash

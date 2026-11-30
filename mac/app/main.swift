@@ -49,6 +49,8 @@ struct Pack {
   var rig: String?          // "jester": procedural vector rig drawn every display frame instead of frames
   var puppet: [PuppetPart] = []   // "puppet": cut-out parts that BotView animates with Core Animation
   var puppetCanvas = CGSize.zero
+  var lines: [String: [String]] = [:]   // "lines": spoken pools ("done", "wait", "idle", "hub", "break", "test"); {p} = project
+  var speech: [String: Any] = [:]   // "voice": {"name": system voice name or identifier, "pitch": 1.3, "rate": 1.08}
   var orb: NSColor?, eyes: [CGPoint] = [], bats = false   // puppet extras: wisp orb + eye glow in orb colour, bats on done
   var sounds: [String: NSSound] = [:]   // "sounds": {"done"|"waiting"|"error"|"click"|"drag"|"trick": "file.wav"}, replaces built-in sfx
 
@@ -79,6 +81,8 @@ struct Pack {
     if let o = m["orb"] as? [Double], o.count == 3 { p.orb = NSColor(srgbRed: o[0]/255, green: o[1]/255, blue: o[2]/255, alpha: 1) }
     p.eyes = ((m["eyes"] as? [[Double]]) ?? []).filter { $0.count == 2 }.map { CGPoint(x: $0[0], y: $0[1]) }   // canvas px, y down
     p.bats = m["bats"] as? Bool ?? false
+    p.speech = m["voice"] as? [String: Any] ?? [:]
+    p.lines = m["lines"] as? [String: [String]] ?? [:]
     for (ev, f) in (m["sounds"] as? [String: String]) ?? [:] {
       if let snd = NSSound(contentsOfFile: dir + "/" + f, byReference: false) { p.sounds[ev] = snd } else { log("pack: bad sound \(f)") }
     }
@@ -191,12 +195,12 @@ final class BotView: NSView {
   private var leanLayer: CALayer?, groundLayer: CALayer?   // reactions stack on top of state loops
   private var partLayers: [String: CALayer] = [:], tintLayers: [CALayer] = []
   private var puppetY: CGFloat = 0, markPos = CGPoint.zero
-  private var orbBob: CALayer?, orbLayer: CALayer?, orbCore: CALayer?, emitter: CAEmitterLayer?
+  private var orbBob: CALayer?, orbLayer: CALayer?, orbCore: CALayer?, emitters: [CAEmitterLayer] = []
   private var eyeLayers: [CALayer] = [], orbColor: NSColor?, batsOn = false
   func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor, orb: NSColor? = nil, eyes: [CGPoint] = [], bats: Bool = false) {
     [leanLayer, markLayer, groundLayer, orbBob].forEach { $0?.removeFromSuperlayer() }
     puppetLayer = nil; markLayer = nil; leanLayer = nil; groundLayer = nil; partLayers = [:]; tintLayers = []
-    orbBob = nil; orbLayer = nil; orbCore = nil; emitter = nil; eyeLayers = []; orbColor = orb; batsOn = bats
+    orbBob = nil; orbLayer = nil; orbCore = nil; emitters = []; eyeLayers = []; orbColor = orb; batsOn = bats
     guard !parts.isEmpty, canvas.height > 0 else { return }
     wantsLayer = true   // the pack loads before this view joins the (layer-backed) window, so no layer exists yet
     guard let host = layer else { return }
@@ -244,25 +248,32 @@ final class BotView: NSView {
         let d = CALayer(), r = 9 * f
         d.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2); d.cornerRadius = r
         d.position = CGPoint(x: (e.x - fr.minX) * f, y: (fr.maxY - e.y) * f)
-        d.shadowRadius = 4; d.shadowOpacity = 1; d.shadowOffset = .zero
-        head.addSublayer(d); eyeLayers.append(d)
+        d.shadowRadius = 6; d.shadowOpacity = 1; d.shadowOffset = .zero   // same halo as the orb core
+        let fl = BotView.flame(size: r * 2, rate: 22, scale: 0.28, rise: 10)   // ~16 particles per eye
+        fl.position = CGPoint(x: r, y: r); d.addSublayer(fl)
+        head.addSublayer(d); eyeLayers.append(d); emitters.append(fl)
       }
     }
     // wisp orb: GPU particle flame around a glowing core, floating at his right hand
     let bob = CALayer(); bob.position = CGPoint(x: min(inner.maxX - 4, inner.midX + w * 0.5 + 4), y: inner.minY + h * 0.42)
     let ba = CABasicAnimation(keyPath: "position.y"); ba.byValue = 7; ba.duration = 1.7; ba.autoreverses = true
     ba.repeatCount = .infinity; ba.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); bob.add(ba, forKey: "bob")
-    let o = CALayer(), core = CALayer(), em = CAEmitterLayer()
+    let o = CALayer(), core = CALayer(), em = BotView.flame(size: 8, rate: 50, scale: 0.6, rise: 30)   // ~38 live particles
     core.bounds = CGRect(x: 0, y: 0, width: 8, height: 8); core.cornerRadius = 4
     core.shadowRadius = 6; core.shadowOpacity = 1; core.shadowOffset = .zero
-    em.emitterShape = .circle; em.emitterSize = CGSize(width: 8, height: 8); em.renderMode = .additive
-    let cell = CAEmitterCell(); cell.name = "flame"; cell.contents = BotView.glowDot
-    cell.birthRate = 50; cell.lifetime = 0.75; cell.lifetimeRange = 0.25   // ~38 live particles
-    cell.velocity = 4; cell.velocityRange = 4; cell.emissionRange = .pi * 2; cell.yAcceleration = 30   // y up: flames rise
-    cell.scale = 0.6; cell.scaleSpeed = -0.7; cell.alphaSpeed = -1.2
-    em.emitterCells = [cell]
     o.addSublayer(em); o.addSublayer(core); bob.addSublayer(o); host.addSublayer(bob)
-    orbBob = bob; orbLayer = o; orbCore = core; emitter = em
+    orbBob = bob; orbLayer = o; orbCore = core; emitters.append(em)
+  }
+  /// Additive particle flame (soft dots that rise and fade): the orb's halo, and a smaller one per eye.
+  static func flame(size: CGFloat, rate: Float, scale: CGFloat, rise: CGFloat) -> CAEmitterLayer {
+    let em = CAEmitterLayer()
+    em.emitterShape = .circle; em.emitterSize = CGSize(width: size, height: size); em.renderMode = .additive
+    let cell = CAEmitterCell(); cell.name = "flame"; cell.contents = BotView.glowDot
+    cell.birthRate = rate; cell.lifetime = 0.75; cell.lifetimeRange = 0.25
+    cell.velocity = size / 2; cell.velocityRange = size / 2; cell.emissionRange = .pi * 2; cell.yAcceleration = rise   // y up: flames rise
+    cell.scale = scale; cell.scaleSpeed = -scale * 1.15; cell.alphaSpeed = -1.2
+    em.emitterCells = [cell]
+    return em
   }
   static let glowDot: CGImage? = {   // 32 px soft white dot, tinted per particle by the cell colour
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -287,26 +298,22 @@ final class BotView: NSView {
       let a = CAKeyframeAnimation(keyPath: key); a.values = v; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
       l.add(a, forKey: key)
     }
-    if let o = orbLayer, let em = emitter, let core = orbCore {
+    let coreCol = (col.blended(withFraction: 0.55, of: .white) ?? col).cgColor
+    for em in emitters {
       em.setValue(col.cgColor, forKeyPath: "emitterCells.flame.color")
-      core.backgroundColor = (col.blended(withFraction: 0.55, of: .white) ?? col).cgColor; core.shadowColor = col.cgColor
       em.birthRate = state == "sleep" ? 0.2 : (state == "done" ? 2 : 1)
-      o.removeAllAnimations(); o.opacity = state == "sleep" ? 0.55 : 1
+    }
+    // orb and eyes share one look: white-hot core, coloured halo, same pulse per state
+    for l in [orbLayer].compactMap { $0 } + eyeLayers {
+      l.removeAllAnimations(); l.opacity = state == "sleep" ? 0.55 : 1
       switch state {
-      case "waiting", "remind": pulse(o, "transform.scale", [1, 1.35, 1], 0.8)
-      case "done": pulse(o, "transform.scale", [1.1, 1.5, 1.1], 0.75)
-      case "error": pulse(o, "opacity", [1, 0.4, 0.9, 0.3, 1], 0.35)
+      case "waiting", "remind": pulse(l, "transform.scale", [1, 1.35, 1], 0.8)
+      case "done": pulse(l, "transform.scale", [1.1, 1.5, 1.1], 0.75)
+      case "error": pulse(l, "opacity", [1, 0.4, 0.9, 0.3, 1], 0.35)
       default: break
       }
     }
-    for e in eyeLayers {
-      e.removeAllAnimations(); e.backgroundColor = (col.blended(withFraction: 0.3, of: .white) ?? col).cgColor; e.shadowColor = col.cgColor
-      switch state {
-      case "sleep": e.opacity = 0.12
-      case "idle", "thinking", "working": e.opacity = 0.8; pulse(e, "opacity", [0.45, 0.9, 0.45], 2.4)
-      default: e.opacity = 1; pulse(e, "opacity", [0.6, 1, 0.6], 0.5)
-      }
-    }
+    for l in [orbCore].compactMap { $0 } + eyeLayers { l.backgroundColor = coreCol; l.shadowColor = col.cgColor }
     if state == "done" && batsOn { releaseBats() }
   }
   /// Three bats burst from his hood and flutter off as the bell tolls; each removes itself after.
@@ -793,6 +800,14 @@ final class Voice {
   private let synth = AVSpeechSynthesizer()
   private var lastSpoken: [String: Double] = [:]
   private lazy var voice: AVSpeechSynthesisVoice? = Voice.pickVoice()
+  /// the active pack's own voice (bot.json "voice"); nil = the jester's default
+  private var packVoice: AVSpeechSynthesisVoice?, pitch: Float = 1.3, rate: Float = 1.08
+  func usePack(_ cfg: [String: Any]) {
+    let want = (cfg["name"] as? String ?? "").lowercased()
+    packVoice = want.isEmpty ? nil : AVSpeechSynthesisVoice.speechVoices().first { $0.identifier.lowercased() == want || $0.name.lowercased() == want }
+    if !want.isEmpty && packVoice == nil { log("voice: \(want) not installed, using default") }
+    pitch = Float(cfg["pitch"] as? Double ?? 1.3); rate = Float(cfg["rate"] as? Double ?? 1.08)
+  }
   var mode: String { (readJSON(CONFIG_DIR + "/config.json")?["voice"] as? String) ?? "away" }
   static func pickVoice() -> AVSpeechSynthesisVoice? {
     let want = ((readJSON(CONFIG_DIR + "/config.json")?["voice_name"] as? String) ?? "").lowercased()
@@ -818,9 +833,9 @@ final class Voice {
     if let last = lastSpoken[key], now - last < minGap { return }
     lastSpoken[key] = now
     let u = AVSpeechUtterance(string: Voice.plain(text))
-    u.voice = voice
-    u.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.08)
-    u.pitchMultiplier = 1.3          // a little higher and quicker: court-jester energy
+    u.voice = packVoice ?? voice
+    u.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * rate)
+    u.pitchMultiplier = pitch        // default 1.3 and 1.08x: court-jester energy
     u.preUtteranceDelay = 0.35       // let the bell jingle land first
     if synth.isSpeaking { synth.stopSpeaking(at: .word) }   // newest wins
     synth.speak(u)
@@ -972,7 +987,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     guard let dir = Pack.locate(packName) ?? Pack.locate("jester") ?? Pack.locate("pixel") else { return }
     if !force && dir == pack.dir && Pack.stampOf(dir) == pack.stamp { return }
     if let p = Pack.load(dir) {
-      pack = p; frameIdx = 0; layoutBot(); setupRig()
+      pack = p; frameIdx = 0; layoutBot(); setupRig(); voice.usePack(p.speech)
       bot.setPuppet(p.puppet, canvas: p.puppetCanvas, accent: p.accent, orb: p.orb, eyes: p.eyes, bats: p.bats); bot.setPuppetState(displayState)
     }
   }
@@ -1206,7 +1221,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     // `jester voice test` drops this file; speak once in the configured voice, whatever the mode
     if fm.fileExists(atPath: CACHE + "/voice-test") {
       try? fm.removeItem(atPath: CACHE + "/voice-test")
-      voice.speak("Huzzah! Your jester is here. I shall shout when your prompts finish. Lovingly.", key: "test", minGap: 0)
+      voice.speak(pack.lines["test"]?.first ?? "Huzzah! Your jester is here. I shall shout when your prompts finish. Lovingly.", key: "test", minGap: 0)
     }
     // waiting for permission > 20 s and you are elsewhere -> nudge (repeat every 2 min)
     for s in sessions.values where s.state == "waiting" {
@@ -1341,19 +1356,23 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   func spokenLine(_ r: Reminder) -> String? {
     let proj = sessions[r.sessionId ?? ""]?.project.replacingOccurrences(of: "[-_]", with: " ", options: .regularExpression) ?? ""
     let p = proj.isEmpty ? "your session" : proj
-    if r.key.hasPrefix("done:") { return voice.pick("done", [
+    func pick(_ pool: String, _ jester: [String]) -> String {   // the pack's own lines win over the jester's
+      let own = (pack.lines[pool] ?? []).map { $0.replacingOccurrences(of: "{p}", with: p) }
+      return voice.pick(pool, own.isEmpty ? jester : own)
+    }
+    if r.key.hasPrefix("done:") { return pick("done", [
       "Huzzah! \(p) hath finished, my liege!", "Ta-da! \(p) is done, and I didn't drop a single ball.",
       "Hear ye, hear ye! \(p) is complete!", "Done and dusted in \(p). Applause, please.",
       "\(p) is finished! I'd bow, but my hat would fall off.", "Behold! \(p) is done. Your move, your majesty."]) }
-    if r.key.hasPrefix("wait:") { return voice.pick("wait", [
+    if r.key.hasPrefix("wait:") { return pick("wait", [
       "Psst, my liege! \(p) awaits your royal nod.", "A decree is needed! \(p) wants your OK.",
       "Ahem. \(p) stands frozen until you say yes.", "Your jester begs a moment: \(p) needs permission."]) }
-    if r.key.hasPrefix("idle:") { return voice.pick("idle", [
+    if r.key.hasPrefix("idle:") { return pick("idle", [
       "\(p) finished long ago and sits alone. Even jesters get lonely.",
       "Psst. \(p) finished a while back. Shall I juggle until you return?",
       "The court of \(p) awaits. It finished ages ago."]) }
-    if r.key.hasPrefix("hub:") { return voice.pick("hub", ["Hear ye! A royal reminder: ", "Pardon the bells, my liege. Reminder: "]) + Voice.plain(r.text) }
-    if r.key == "break" { return voice.pick("break", [
+    if r.key.hasPrefix("hub:") { return pick("hub", ["Hear ye! A royal reminder: ", "Pardon the bells, my liege. Reminder: "]) + Voice.plain(r.text) }
+    if r.key == "break" { return pick("break", [
       "Fifty minutes of toil! Stretch, sip some water, rest thine eyes.",
       "Even kings take breaks. Stand up, stretch, drink some water."]) }
     return nil
