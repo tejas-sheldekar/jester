@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.tupesanket1999.jester"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         // ML Kit OCR ships ~11 MB of native code per ABI; every current phone (and Apple-silicon emulators) is arm64.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -33,6 +33,11 @@ android {
     } else null
 
     buildTypes {
+        // Debug installs next to the release app ("Jester Dev"), so a test build never needs the release key.
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = releaseSigning

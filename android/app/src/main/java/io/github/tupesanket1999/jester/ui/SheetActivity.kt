@@ -1,6 +1,7 @@
 package io.github.tupesanket1999.jester.ui
 
 import io.github.tupesanket1999.jester.JesterApp
+import io.github.tupesanket1999.jester.logic.RobotScale
 import io.github.tupesanket1999.jester.service.RobotService
 import android.content.Context
 import android.content.Intent
@@ -165,6 +166,9 @@ class SheetActivity : ComponentActivity() {
     private fun Menu() {
         val j = LocalJ.current
         val ctx = this
+        val app = JesterApp.get(ctx)
+        // stays open so repeated taps keep stepping; the floating Jester resizes live above the sheet
+        fun resize(bigger: Boolean) { val s = app.prefs.robotScale; app.setRobotScale(if (bigger) RobotScale.bigger(s) else RobotScale.smaller(s)) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
             JesterFace(32.dp)
             Text("Jester", color = j.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
@@ -173,6 +177,8 @@ class SheetActivity : ComponentActivity() {
             "Today" to { MainActivity.open(ctx, MainActivity.SCREEN_TODAY); finish() },
             "Chat" to { MainActivity.open(ctx, MainActivity.SCREEN_CHAT); finish() },
             "Me & settings" to { MainActivity.open(ctx, MainActivity.SCREEN_ME); finish() },
+            "Bigger" to { resize(true) },
+            "Smaller" to { resize(false) },
             "Hide for 1 hour" to { RobotService.start(ctx, RobotService.ACTION_HIDE_HOUR); finish() },
             "Hide Jester" to { RobotService.start(ctx, RobotService.ACTION_HIDE); finish() },
         ).forEachIndexed { i, (label, action) ->

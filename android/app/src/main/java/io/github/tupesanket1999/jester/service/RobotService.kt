@@ -61,6 +61,7 @@ class RobotService : Service() {
         scope.launch { app.robotQuip.collectLatest { overlay?.showQuip(it) } }
         registerBattery()
         scope.launch { app.botVersion.collectLatest { if (it > 0) overlay?.setPack(BotRepo.load(this@RobotService)) } }
+        scope.launch { app.sizeVersion.collectLatest { if (it > 0) overlay?.applyScale(app.prefs.robotScale) } }
         scope.launch(Dispatchers.IO) { ntfy.run() }
         scope.launch(Dispatchers.IO) { syncLoop() }
         Updater.autoCheck(app) // at most once a day, silent on failure

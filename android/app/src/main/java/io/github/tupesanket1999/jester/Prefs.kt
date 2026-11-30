@@ -1,6 +1,7 @@
 package io.github.tupesanket1999.jester
 
 import io.github.tupesanket1999.jester.logic.Looks
+import io.github.tupesanket1999.jester.logic.RobotScale
 import io.github.tupesanket1999.jester.logic.VoiceMode
 import android.content.Context
 import android.content.SharedPreferences
@@ -65,6 +66,11 @@ class Prefs(ctx: Context) {
         get() = plain.getBoolean("robotHidden", false)
         set(v) = plain.edit().putBoolean("robotHidden", v).apply()
 
+    /** Size of the floating jester / bot pack, a multiplier (logic/RobotScale.kt): 1.0 default, 0.6–2.0. */
+    var robotScale: Float
+        get() = RobotScale.clamp(plain.getFloat("robotScale", RobotScale.DEFAULT))
+        set(v) = plain.edit().putFloat("robotScale", RobotScale.clamp(v)).apply()
+
     var autoHideFullscreen: Boolean
         get() = plain.getBoolean("autoHideFullscreen", true)
         set(v) = plain.edit().putBoolean("autoHideFullscreen", v).apply()
@@ -108,6 +114,11 @@ class Prefs(ctx: Context) {
     var voiceMode: VoiceMode
         get() = runCatching { VoiceMode.valueOf(plain.getString("voiceMode", "EARBUDS")!!) }.getOrDefault(VoiceMode.EARBUDS)
         set(v) = plain.edit().putString("voiceMode", v.name).apply()
+
+    /** Language the speech recognizer listens for (BCP-47, see SpeechLang); "" = the phone's default. */
+    var speechLang: String
+        get() = plain.getString("speechLang", "") ?: ""
+        set(v) = plain.edit().putString("speechLang", v).apply()
 
     /** Local quiet hours for voice, minutes since midnight (default 23:00–07:00). */
     var quietStart: Int

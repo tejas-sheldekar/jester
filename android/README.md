@@ -12,6 +12,7 @@ is in `app/src/main/assets/bots/pixel/`.
 | Feature | Where |
 |---|---|
 | Floating jester over all apps, drag + snap to edge; reacts to state (idle, thinking, working, done, error, remind, sleep) | `overlay/`, `jester/` |
+| Size: Me slider (60–200%) with Small / Medium / Large / Huge presets, or Bigger / Smaller in the menu; resizes live and stays snapped to its edge | `logic/RobotScale.kt`, `overlay/Overlay.kt`, `ui/Me.kt` |
 | Speech bubble with ringing reminders; Jester hops until you press Done or Snooze | `overlay/Overlay.kt` |
 | Tap: chat sheet with the text field focused (any dictation keyboard works). Long-press: menu, hide, voice | `ui/SheetActivity.kt` |
 | Synth sound effects, babble and text-to-speech in the device language | `jester/JesterAudio.kt`, `voice/` |

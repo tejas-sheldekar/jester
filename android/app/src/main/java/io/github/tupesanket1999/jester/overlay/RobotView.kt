@@ -31,12 +31,20 @@ class RobotView(ctx: Context, pack: BotPack) : View(ctx) {
     private var frameIdx = 0
     private var lastFrameAt = 0L
 
-    /** Screen pixels per bot pixel: the pack's scale in dp, rounded to a whole number so pixels stay crisp. */
-    val px: Int get() = maxOf(1, (pack.scale * resources.displayMetrics.density * 0.75f).roundToInt())
+    /** User size multiplier (prefs.robotScale, 0.6–2.0), applied before rounding [px]. */
+    var userScale: Float = 1f
+        set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
+
+    /** Screen pixels per bot pixel: the pack's scale in dp times [userScale], rounded to a whole number so pixels stay crisp. */
+    val px: Int get() = maxOf(1, (pack.scale * resources.displayMetrics.density * 0.75f * userScale).roundToInt())
     private val bobRoom: Int get() = (pack.bob * 2.2f * px).roundToInt() + px
 
+    /** Size this view asks for (also used by the overlay before it has been laid out). */
+    val desiredWidth: Int get() = pack.width * px
+    val desiredHeight: Int get() = pack.height * px + bobRoom
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(pack.width * px, pack.height * px + bobRoom)
+        setMeasuredDimension(desiredWidth, desiredHeight)
     }
 
     private fun bitmap(state: String, i: Int): Bitmap = frames.getOrPut("$state#$i") {

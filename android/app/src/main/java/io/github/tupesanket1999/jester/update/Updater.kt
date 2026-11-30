@@ -55,6 +55,8 @@ object Updater {
     /** Automatic check: only when switched on and a day has passed; silent on failure. Safe to call from anywhere, often. */
     fun autoCheck(app: JesterApp) {
         val p = app.prefs
+        // dev builds (".dev" package) never auto-offer a release APK: it would install the real app, not update this one
+        if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) return
         if (!p.autoUpdateCheck || !Updates.due(p.lastUpdateCheck, System.currentTimeMillis())) return
         if (!checking.compareAndSet(false, true)) return
         app.scope.launch {

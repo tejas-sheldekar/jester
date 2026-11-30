@@ -2,6 +2,7 @@ package io.github.tupesanket1999.jester.ui
 
 import io.github.tupesanket1999.jester.ChatLine
 import io.github.tupesanket1999.jester.JesterApp
+import io.github.tupesanket1999.jester.logic.ActionChip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -139,13 +141,7 @@ private fun Bubble(app: JesterApp, l: ChatLine, delay: Int) {
         }
         var undone by remember { mutableStateOf(false) }
         l.acts.forEachIndexed { i, a ->
-            val label = when (a.kind) {
-                "added" -> "Added: ${a.title ?: ""}"
-                "done" -> "Done: ${a.title ?: ""}"
-                "remembered" -> "Remembered"
-                "forgot" -> "Forgot: ${a.title ?: ""}"
-                else -> a.kind
-            }
+            val label = ActionChip.label(a.kind, a.title, a.due, LocalDate.now())
             Row(Modifier.padding(top = 6.dp).popIn(200 + i * 80).background(j.surface, RoundedCornerShape(12.dp)).border(1.dp, j.line, RoundedCornerShape(12.dp))
                 .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(JIcons.Check, null, tint = j.accent, modifier = Modifier.size(16.dp))
