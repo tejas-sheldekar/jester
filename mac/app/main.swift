@@ -396,6 +396,12 @@ final class BotView: NSView {
       let a = CAKeyframeAnimation(keyPath: key); a.values = v; a.duration = 0.38; a.calculationMode = .cubic
       lean.add(a, forKey: "poke" + key)
     }
+    if let f = orbFlame {   // poke the fire: the orb's flame leaps up, then settles back to its state loop
+      for (path, v) in [("velocity", [1, 2.6, 1]), ("birthRate", [1, 2.2, 1])] {
+        let a = CAKeyframeAnimation(keyPath: path); a.values = v; a.duration = 0.6; a.calculationMode = .cubic
+        f.add(a, forKey: "poke" + path)
+      }
+    }
   }
   /// Idle fidget: 0 stretch (arms up, tall), 1 yawn-slump, 2 look around. One-shot, stacks on the idle loop.
   func puppetTrick(_ kind: Int) {
