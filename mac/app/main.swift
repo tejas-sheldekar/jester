@@ -195,12 +195,12 @@ final class BotView: NSView {
   private var leanLayer: CALayer?, groundLayer: CALayer?   // reactions stack on top of state loops
   private var partLayers: [String: CALayer] = [:], tintLayers: [CALayer] = []
   private var puppetY: CGFloat = 0, markPos = CGPoint.zero
-  private var orbBob: CALayer?, orbLayer: CALayer?, orbCore: CALayer?, emitters: [CAEmitterLayer] = []
-  private var eyeLayers: [CALayer] = [], orbColor: NSColor?, batsOn = false
+  private var orbBob: CALayer?, orbLayer: CALayer?, orbCore: CALayer?, orbFlame: CAEmitterLayer?, emitters: [CAEmitterLayer] = []
+  private var eyeLayers: [CALayer] = [], eyeFlames: [CAEmitterLayer] = [], orbColor: NSColor?, batsOn = false
   func setPuppet(_ parts: [PuppetPart], canvas: CGSize, accent: NSColor, orb: NSColor? = nil, eyes: [CGPoint] = [], bats: Bool = false) {
     [leanLayer, markLayer, groundLayer, orbBob].forEach { $0?.removeFromSuperlayer() }
     puppetLayer = nil; markLayer = nil; leanLayer = nil; groundLayer = nil; partLayers = [:]; tintLayers = []
-    orbBob = nil; orbLayer = nil; orbCore = nil; emitters = []; eyeLayers = []; orbColor = orb; batsOn = bats
+    orbBob = nil; orbLayer = nil; orbCore = nil; orbFlame = nil; emitters = []; eyeLayers = []; eyeFlames = []; orbColor = orb; batsOn = bats
     guard !parts.isEmpty, canvas.height > 0 else { return }
     wantsLayer = true   // the pack loads before this view joins the (layer-backed) window, so no layer exists yet
     guard let host = layer else { return }
@@ -241,7 +241,7 @@ final class BotView: NSView {
     m.position = markPos
     host.addSublayer(ground); host.addSublayer(lean); host.addSublayer(m)
     puppetLayer = root; markLayer = m; leanLayer = lean; groundLayer = ground
-    guard let c = orb else { return }
+    guard orb != nil else { return }
     // eye glow: dots inside the head layer, so they follow every head tilt
     if let head = partLayers["head"], let fr = parts.first(where: { $0.name == "head" })?.frame {
       for e in eyes {
@@ -251,20 +251,41 @@ final class BotView: NSView {
         d.shadowRadius = 6; d.shadowOpacity = 1; d.shadowOffset = .zero   // same halo as the orb core
         let fl = BotView.flame(size: r * 2, rate: 22, scale: 0.28, rise: 10)   // ~16 particles per eye
         fl.position = CGPoint(x: r, y: r); d.addSublayer(fl)
-        head.addSublayer(d); eyeLayers.append(d); emitters.append(fl)
+        head.addSublayer(d); eyeLayers.append(d); emitters.append(fl); eyeFlames.append(fl)
       }
     }
     // wisp orb: GPU particle flame around a glowing core, floating at his right hand
     let bob = CALayer(); bob.position = CGPoint(x: min(inner.maxX - 4, inner.midX + w * 0.5 + 4), y: inner.minY + h * 0.42)
     let ba = CABasicAnimation(keyPath: "position.y"); ba.byValue = 7; ba.duration = 1.7; ba.autoreverses = true
     ba.repeatCount = .infinity; ba.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut); bob.add(ba, forKey: "bob")
-    let o = CALayer(), core = CALayer(), em = BotView.flame(size: 8, rate: 50, scale: 0.6, rise: 30)   // ~38 live particles
-    core.bounds = CGRect(x: 0, y: 0, width: 8, height: 8); core.cornerRadius = 4
-    core.shadowRadius = 6; core.shadowOpacity = 1; core.shadowOffset = .zero
+    let o = CALayer(), core = CALayer(), em = BotView.orbFlame()
+    core.bounds = CGRect(x: 0, y: 0, width: 6, height: 6); core.cornerRadius = 3   // ember at the flame's base
+    core.shadowRadius = 5; core.shadowOpacity = 1; core.shadowOffset = .zero
+    let fl = CAKeyframeAnimation(keyPath: "opacity"); fl.values = [1, 0.75, 0.95, 0.8, 1]; fl.duration = 0.9
+    fl.repeatCount = .infinity; fl.calculationMode = .cubic; core.add(fl, forKey: "flicker")
     o.addSublayer(em); o.addSublayer(core); bob.addSublayer(o); host.addSublayer(bob)
-    orbBob = bob; orbLayer = o; orbCore = core; emitters.append(em)
+    orbBob = bob; orbLayer = o; orbCore = core; orbFlame = em; emitters.append(em)
   }
-  /// Additive particle flame (soft dots that rise and fade): the orb's halo, and a smaller one per eye.
+  /// Orb flame: a coloured outer tongue and a white-hot inner one, shot upward in a narrow cone and shrinking as
+  /// they rise so the tip tapers; the base sways so the flame wavers. ~45 live particles.
+  static func orbFlame() -> CAEmitterLayer {
+    let em = CAEmitterLayer()
+    em.emitterShape = .circle; em.emitterSize = CGSize(width: 5, height: 5); em.renderMode = .additive
+    func cell(_ name: String, rate: Float, life: Float, v: CGFloat, scale: CGFloat) -> CAEmitterCell {
+      let c = CAEmitterCell(); c.name = name; c.contents = BotView.glowDot
+      c.birthRate = rate; c.lifetime = life; c.lifetimeRange = life * 0.3
+      c.velocity = v; c.velocityRange = v * 0.4; c.emissionLongitude = .pi / 2; c.emissionRange = .pi / 7   // y up, narrow cone
+      c.yAcceleration = 18; c.scale = scale; c.scaleSpeed = -scale / CGFloat(life) * 0.9; c.alphaSpeed = -1 / life
+      return c
+    }
+    em.emitterCells = [cell("flame", rate: 42, life: 0.8, v: 14, scale: 0.55), cell("core", rate: 30, life: 0.35, v: 9, scale: 0.32)]
+    let sway = CAKeyframeAnimation(keyPath: "emitterPosition")
+    sway.values = [0, 1.5, -1, 0.8, -1.5, 0].map { NSValue(point: NSPoint(x: $0, y: 0)) }
+    sway.duration = 1.6; sway.repeatCount = .infinity; sway.calculationMode = .cubic
+    em.add(sway, forKey: "sway")
+    return em
+  }
+  /// Additive particle glow (soft dots in all directions, drifting up and fading): one per eye.
   static func flame(size: CGFloat, rate: Float, scale: CGFloat, rise: CGFloat) -> CAEmitterLayer {
     let em = CAEmitterLayer()
     em.emitterShape = .circle; em.emitterSize = CGSize(width: size, height: size); em.renderMode = .additive
@@ -294,26 +315,33 @@ final class BotView: NSView {
   private func spookyState(_ state: String) {
     guard let base = orbColor else { return }
     let col = state == "error" ? NSColor.systemRed : base
-    func pulse(_ l: CALayer, _ key: String, _ v: [CGFloat], _ dur: Double) {
-      let a = CAKeyframeAnimation(keyPath: key); a.values = v; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
-      l.add(a, forKey: key)
+    func pulse(_ l: CALayer, _ path: String, _ v: [CGFloat], _ dur: Double, key: String? = nil) {
+      let a = CAKeyframeAnimation(keyPath: path); a.values = v; a.duration = dur; a.repeatCount = .infinity; a.calculationMode = .cubic
+      l.add(a, forKey: key ?? path)
     }
-    let coreCol = (col.blended(withFraction: 0.55, of: .white) ?? col).cgColor
+    let hot = state == "done" || state == "waiting" || state == "remind"
+    let coreCol = (col.blended(withFraction: hot ? 0.8 : 0.55, of: .white) ?? col).cgColor
     for em in emitters {
       em.setValue(col.cgColor, forKeyPath: "emitterCells.flame.color")
-      em.birthRate = state == "sleep" ? 0.2 : (state == "done" ? 2 : 1)
+      em.removeAnimation(forKey: "state"); em.velocity = 1
+      em.birthRate = state == "sleep" ? 0.2 : (state == "done" ? 1.8 : 1)
     }
-    // orb and eyes share one look: white-hot core, coloured halo, same pulse per state
-    for l in [orbLayer].compactMap { $0 } + eyeLayers {
+    orbFlame?.setValue(coreCol, forKeyPath: "emitterCells.core.color")
+    // no growing: the orb's flame licks higher, the eyes' glow gets denser and whiter
+    switch state {
+    case "waiting", "remind":
+      if let f = orbFlame { pulse(f, "velocity", [1, 1.8, 1], 0.8, key: "state") }
+      eyeFlames.forEach { pulse($0, "birthRate", [1, 2.6, 1], 0.8, key: "state") }
+    case "done":
+      if let f = orbFlame { pulse(f, "velocity", [1.4, 2.1, 1.4], 0.75, key: "state") }
+      eyeFlames.forEach { pulse($0, "birthRate", [2, 3, 2], 0.75, key: "state") }
+    default: break
+    }
+    for l in [orbLayer].compactMap({ $0 }) + eyeLayers {
       l.removeAllAnimations(); l.opacity = state == "sleep" ? 0.55 : 1
-      switch state {
-      case "waiting", "remind": pulse(l, "transform.scale", [1, 1.35, 1], 0.8)
-      case "done": pulse(l, "transform.scale", [1.1, 1.5, 1.1], 0.75)
-      case "error": pulse(l, "opacity", [1, 0.4, 0.9, 0.3, 1], 0.35)
-      default: break
-      }
+      if state == "error" { pulse(l, "opacity", [1, 0.4, 0.9, 0.3, 1], 0.35) }
     }
-    for l in [orbCore].compactMap { $0 } + eyeLayers { l.backgroundColor = coreCol; l.shadowColor = col.cgColor }
+    for l in [orbCore].compactMap({ $0 }) + eyeLayers { l.backgroundColor = coreCol; l.shadowColor = col.cgColor }
     if state == "done" && batsOn { releaseBats() }
   }
   /// Three bats burst from his hood and flutter off as the bell tolls; each removes itself after.
