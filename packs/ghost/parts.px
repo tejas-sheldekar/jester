@@ -1,0 +1,206 @@
+# ghost: original pixel art, 24x28 canvas. a friendly floating ghost in a tiny jester hat.
+# palette: <char> <r> <g> <b>   ('.' = transparent / keep what is underneath)
+@palette
+K 42 26 66
+W 236 232 255
+L 255 255 255
+D 188 178 232
+E 150 138 204
+P 255 168 200
+M 156 96 226
+N 104 58 172
+T 64 204 190
+U 30 140 140
+Y 255 214 92
+O 210 158 48
+S 150 205 255
+G 96 92 120
+F 176 172 200
+I 255 255 255
+
+@layer body 3 6
+......KKKKKK......
+....KKLLWWWWKK....
+...KLLWWWWWWWDK...
+..KLLWWWWWWWWWDK..
+.KLLWWWWWWWWWWWDK.
+.KLWWWWWWWWWWWWDK.
+.KLWWWWWWWWWWWWDK.
+.KLWWWWWWWWWWWWDK.
+.KWWWWWWWWWWWWWDK.
+.KWWWWWWWWWWWWWDK.
+.KWWWWWWWWWWWWWDK.
+.KWWWWWWWWWWWWWDK.
+.KWWWWWWWWWWWWDDK.
+.KDWWWWWWWWWWWDDK.
+.KDWWWWWWWWWWDDDK.
+.KDDWWWWWWWWDDDEK.
+.KEDDDDDDDDDDDEEK.
+
+@layer skirt_a 3 23
+.KEDDKKDDDDKKDEEK.
+..KEK..KDEEK..KEK.
+...K....KK....K...
+
+@layer skirt_b 3 23
+.KEDDDKKDDDDKKDEK.
+..KDEK..KDEK..KEK.
+...KK....KK...KK..
+
+@layer hat 4 0
+.KK..........KK.
+KYOK........KOYK
+.KMK........KTK.
+..KMKK....KKTK..
+..KMMMKKKKTTTK..
+...KNMMMTTTUK...
+...KYNYNNYNYK...
+...KKKKKKKKKK...
+
+@layer cheeks 6 15
+PP........PP
+
+@layer eyes_open 8 12
+KK....KK
+KK....KK
+KK....KK
+
+@layer eyes_blink 8 14
+KK....KK
+
+@layer eyes_happy 7 12
+.K......K.
+K.K....K.K
+
+@layer eyes_up 9 11
+KK....KK
+KK....KK
+
+@layer eyes_focus 7 12
+KKK....KKK
+.KK....KK.
+
+@layer eyes_alert 6 11
+.KK......KK.
+KIKK....KIKK
+KKKK....KKKK
+.KK......KK.
+
+@layer eyes_sleep 7 13
+K.K....K.K
+.K......K.
+
+@layer eyes_x 7 12
+K.K....K.K
+.K......K.
+K.K....K.K
+
+@layer mouth 10 16
+K..K
+.KK.
+
+@layer mouth_open 10 16
+KKKK
+KPPK
+.KK.
+
+@layer mouth_o 10 16
+.KK.
+K..K
+.KK.
+
+@layer mouth_wave 9 17
+.K..K.
+K.KK.K
+
+@layer arm_l 2 15
+.KK
+KLW
+KWW
+.KK
+
+@layer arm_r 19 15
+KK.
+WDK
+WDK
+KK.
+
+@layer arm_r_up 19 8
+..KK.
+.KWWK
+.KWDK
+KWDK.
+WDK..
+KK...
+
+@layer arm_l_up 0 8
+.KK..
+KWWK.
+KLWK.
+.KLWK
+..KLW
+...KK
+
+@layer keys 4 20
+.KKKKKKKKKKKKKK.
+KFGFGFGFGFGFGFGK
+KGGGGGGGGGGGGGGK
+.KKKKKKKKKKKKKK.
+
+@layer paw_l 6 19
+.KK.
+KWWK
+.KK.
+
+@layer paw_r 14 19
+.KK.
+KWWK
+.KK.
+
+@layer ask 19 2
+.KKK.
+KYYYK
+KKKYK
+.KYYK
+.KYK.
+.KKK.
+.KYK.
+.KKK.
+
+@layer bang 20 2
+KKK
+KYK
+KYK
+KYK
+KKK
+KYK
+KKK
+
+@layer sparkle 0 0
+.Y....................Y.
+YIY..................YIY
+.Y....................Y.
+
+@layer sparkle_b 0 3
+......................Y.
+.Y...................YIY
+YIY...................Y.
+.Y......................
+
+@layer sweat 18 8
+.S
+SS
+SS
+
+@layer zz 19 2
+SSSSS
+...S.
+..S..
+.S...
+SSSSS
+
+@layer z 20 1
+SSSS
+..S.
+.S..
+SSSS

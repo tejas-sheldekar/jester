@@ -1,0 +1,10 @@
+{
+  "name": "jester3d",
+  "title": "Jester 3D",
+  "blurb": "High-poly, lit and shaded. Same moves, real depth.",
+  "rig": "jester3d",
+  "size": [170, 205],
+  "scale": 0.8,
+  "accent": [230, 57, 70],
+  "states": {}
+}

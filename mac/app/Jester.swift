@@ -7,13 +7,45 @@ import AppKit
 private func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
   CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
 }
-private enum JC {
-  static let crimson = rgb(230, 57, 70), red = rgb(255, 77, 94), rose = rgb(232, 130, 140), blush = rgb(242, 167, 160)
-  static let amber = rgb(224, 165, 92), ink = rgb(18, 11, 13), skin = rgb(253, 233, 221), cream = rgb(255, 244, 236)
-  static let gold = rgb(246, 196, 92), goldDark = rgb(170, 112, 38), crimsonDark = rgb(150, 30, 44)
-  static let amberDark = rgb(176, 116, 50), mouth = rgb(96, 16, 26), wood = rgb(122, 74, 52), white = rgb(255, 255, 255)
-  static let sweat = rgb(150, 205, 255)
-  static let confetti = [crimson, amber, rose, gold, red, blush]
+/// Rig colours. Outfits recolour the costume (two motley colours, trim, bells); face and ink stay put.
+struct JPalette {
+  var crimson = rgb(230, 57, 70), red = rgb(255, 77, 94), rose = rgb(232, 130, 140), blush = rgb(242, 167, 160)
+  var amber = rgb(224, 165, 92), ink = rgb(18, 11, 13), skin = rgb(253, 233, 221), cream = rgb(255, 244, 236)
+  var gold = rgb(246, 196, 92), goldDark = rgb(170, 112, 38), crimsonDark = rgb(150, 30, 44)
+  var amberDark = rgb(176, 116, 50), mouth = rgb(96, 16, 26), wood = rgb(122, 74, 52), white = rgb(255, 255, 255)
+  var sweat = rgb(150, 205, 255)
+  var confetti: [CGColor] { [crimson, amber, rose, gold, red, blush] }
+
+  /// id, display name, one-line vibe. "crimson" is the original look; the rest match the Android outfits.
+  static let outfits: [(id: String, name: String, vibe: String)] = [
+    ("crimson", "Crimson Nova", "The original red and amber."),
+    ("circus", "Midnight Circus", "Velvet night, two-tone hat."),
+    ("neon", "Neon Arcade", "80s arcade at 2 AM."),
+    ("mango", "Mango Sunset", "Light, warm, morning person."),
+    ("matcha", "Matcha Terminal", "Hacker green, calm focus."),
+    ("bubble", "Bubblegum Pop", "Pink, loud, unapologetic."),
+    ("sea", "Deep Sea Disco", "Glowing, chill, late night."),
+  ]
+  /// (motley left, motley right, bells) per outfit, sRGB hex
+  private static let swatches: [String: (UInt32, UInt32, UInt32)] = [
+    "circus": (0x9D8CFF, 0xFF9B4A, 0xF5C542), "neon": (0xFF3EA5, 0x26F0F1, 0xFFE14D), "mango": (0x7A2E8E, 0xFF8A00, 0xFFC233),
+    "matcha": (0x5FB83A, 0xFFB547, 0xFFE08A), "bubble": (0xD6246E, 0x3BA6FF, 0xFFC233), "sea": (0x1FB8AC, 0xFF7A6B, 0xFFD166),
+  ]
+  static func outfit(_ id: String) -> JPalette {
+    var p = JPalette()
+    guard let (a, b, g) = swatches[id] else { return p }
+    let c1 = hex(a), c2 = hex(b), gd = hex(g)
+    p.crimson = c1; p.amber = c2; p.gold = gd
+    p.red = mix(c1, rgb(255, 255, 255), 0.25); p.rose = mix(c1, rgb(255, 235, 235), 0.45); p.blush = mix(c1, rgb(255, 240, 235), 0.6)
+    p.crimsonDark = mix(c1, rgb(10, 5, 15), 0.4); p.amberDark = mix(c2, rgb(20, 10, 5), 0.3); p.goldDark = mix(gd, rgb(60, 30, 0), 0.45)
+    return p
+  }
+  static func hex(_ v: UInt32) -> CGColor { rgb(CGFloat(v >> 16 & 255), CGFloat(v >> 8 & 255), CGFloat(v & 255)) }
+  static func mix(_ a: CGColor, _ b: CGColor, _ t: CGFloat) -> CGColor {
+    let x = a.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?.components ?? [0, 0, 0, 1]
+    let y = b.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?.components ?? [0, 0, 0, 1]
+    return CGColor(srgbRed: x[0] + (y[0] - x[0]) * t, green: x[1] + (y[1] - x[1]) * t, blue: x[2] + (y[2] - x[2]) * t, alpha: 1)
+  }
 }
 
 // MARK: math
@@ -87,13 +119,13 @@ private func timeline(_ t: CGFloat, _ phases: [(CGFloat, (CGFloat) -> JPose)], x
 }
 
 // MARK: particles
-private struct Particle {
+struct Particle {
   enum Kind { case confetti, sparkle, zzz, note, puff, card, ink }
   var kind: Kind; var p: CGPoint; var v: CGPoint; var age: CGFloat = 0; var life: CGFloat
   var rot: CGFloat = 0; var spin: CGFloat = 0; var size: CGFloat; var color: CGColor
 }
 
-private struct Tail {
+struct Tail {
   var base = CGPoint.zero, mid = CGPoint.zero, tip = CGPoint.zero
   var vMid = CGPoint.zero, vTip = CGPoint.zero
   var l1: CGFloat, l2: CGFloat, color: CGColor, lastJingle: Double = 0
@@ -110,23 +142,30 @@ final class JesterRig {
   private var trick = -1, trickStart = 0.0, nextTrick = CACurrentMediaTime() + 6
   private var blinkAt = CACurrentMediaTime() + 2, nextBlink = CACurrentMediaTime() + 3
   private var lastSpawn: [String: Double] = [:]
-  fileprivate var particles: [Particle] = []
-  fileprivate var tails: [Tail] = [
-    Tail(l1: 13, l2: 15, color: JC.amber), Tail(l1: 13, l2: 14, color: JC.red), Tail(l1: 13, l2: 15, color: JC.amber)]
-  fileprivate var pose = JPose()
+  var particles: [Particle] = []
+  var tails: [Tail] = [
+    Tail(l1: 13, l2: 15, color: JPalette().amber), Tail(l1: 13, l2: 14, color: JPalette().red), Tail(l1: 13, l2: 15, color: JPalette().amber)]
+  /// costume colours; set `outfit` to switch (renderers rebuild when `outfit` changes)
+  private(set) var pal = JPalette()
+  var outfit = "crimson" {
+    didSet { pal = JPalette.outfit(outfit); for i in tails.indices { tails[i].color = i == 1 ? pal.red : pal.amber } }
+  }
+  var pose = JPose()
   private var faceW = CGPoint(x: 0, y: 98)
   private var mouse: CGPoint?        // world space
   var zoom: CGFloat = 0.8
+  /// idle tricks per unit time: 0 = never, 1 = default, 2 = twice as often (config "tricks")
+  var trickRate: Double = 1
   /// sound cue for a moment in the choreography ("whoosh", "boing", "tada", "giggle", "slide", "thud", "jingle", "tinkle", "flick")
   var onSound: ((String) -> Void)?
   /// The app draws the glow as a GPU radial-gradient layer (a CPU gradient is ~30% of the frame); offline renders set this.
   var drawGlow = false
   private(set) var glowCenter = CGPoint(x: 0, y: 68), glowAlpha: CGFloat = 0.45
-  var accent: CGColor = JC.crimson
+  var accent: CGColor = JPalette().crimson
 
   // geometry caches filled by solve(), read by draw()
-  fileprivate var T = CGAffineTransform.identity, Tt = CGAffineTransform.identity, Th = CGAffineTransform.identity
-  fileprivate var now = CACurrentMediaTime()
+  var T = CGAffineTransform.identity, Tt = CGAffineTransform.identity, Th = CGAffineTransform.identity
+  var now = CACurrentMediaTime()
 
   // MARK: state requests
   static func key(for state: String, tool: String) -> String {
@@ -160,7 +199,7 @@ final class JesterRig {
     key = requested; keyStart = now; blendStart = now
     blendDur = prevKey == "error" ? 0.75 : (key == "done" ? 0.18 : (key == "sleep" || prevKey == "sleep" ? 0.9 : 0.32))
     fired = []
-    if key == "idle" { trick = -1; nextTrick = now + Double.random(in: 5...10) }
+    if key == "idle" { trick = -1; nextTrick = now + Double.random(in: 5...10) / max(0.1, trickRate) }
   }
 
   // MARK: per-frame update
@@ -173,8 +212,8 @@ final class JesterRig {
 
     // idle tricks
     if key == "idle" {
-      if trick >= 0 && now - trickStart > trickLength(trick) { trick = -1; nextTrick = now + Double.random(in: 8...18) }
-      if trick < 0 && now > nextTrick && now - keyStart > 1.5 { trick = Int.random(in: 0...5); trickStart = now; fired.remove("trick") }
+      if trick >= 0 && now - trickStart > trickLength(trick) { trick = -1; nextTrick = now + Double.random(in: 8...18) / max(0.1, trickRate) }
+      if trick < 0 && trickRate > 0 && now > nextTrick && now - keyStart > 1.5 { trick = Int.random(in: 0...5); trickStart = now; fired.remove("trick") }
     }
     // blinks
     if now > nextBlink {
@@ -482,7 +521,7 @@ final class JesterRig {
           let a = CGFloat.random(in: 0.25 * .pi...0.75 * .pi), sp = CGFloat.random(in: 130...330)
           particles.append(Particle(kind: .confetti, p: P(CGFloat.random(in: -12...12), 30), v: P(cos(a), sin(a)) * sp,
                                     life: CGFloat.random(in: 1.4...2.4), rot: .random(in: 0...6), spin: .random(in: -14...14),
-                                    size: .random(in: 3...5.5), color: JC.confetti.randomElement()!))
+                                    size: .random(in: 3...5.5), color: pal.confetti.randomElement()!))
         }
         puff(at: P(-14, 2)); puff(at: P(14, 2))
       }
@@ -495,7 +534,7 @@ final class JesterRig {
         onSound?("thud"); puff(at: P(-10, 3)); puff(at: P(10, 3)); puff(at: P(0, 2)) }
     case "sleep":
       every("z", 1.7) {
-        particles.append(Particle(kind: .zzz, p: head + P(10, 6), v: P(14, 18), life: 2.6, rot: 0.2, spin: 0.1, size: 9, color: JC.rose))
+        particles.append(Particle(kind: .zzz, p: head + P(10, 6), v: P(14, 18), life: 2.6, rot: 0.2, spin: 0.1, size: 9, color: pal.rose))
       }
     case "waiting":
       once("ask", at: 0.05, t) { onSound?("tinkle") }
@@ -507,7 +546,7 @@ final class JesterRig {
     case "working:scribe":
       every("ink", 0.35) {
         particles.append(Particle(kind: .ink, p: pose.handR.applying(Tt), v: P(.random(in: -20...20), .random(in: 10...40)),
-                                  life: 0.5, size: 1.6, color: JC.ink))
+                                  life: 0.5, size: 1.6, color: pal.ink))
       }
     case "idle" where trick >= 0:
       let k = CGFloat(now - trickStart)
@@ -516,7 +555,7 @@ final class JesterRig {
         once("trick", at: 1.45, k) {
           onSound?("flick")
           particles.append(Particle(kind: .card, p: pose.handL.applying(Tt), v: P(-120, 230), life: 1.1, rot: 0, spin: 14,
-                                    size: 7, color: JC.white))
+                                    size: 7, color: pal.white))
         }
       }
       if trick == 5 { once("trick", at: 0.8, k) { sparkle(at: head + P(0, 10), small: true) } }
@@ -531,11 +570,11 @@ final class JesterRig {
   }
   private func sparkle(at p: CGPoint, small: Bool = false) {
     particles.append(Particle(kind: .sparkle, p: p, v: P(0, 10), life: small ? 0.6 : 0.9, rot: .random(in: 0...1), spin: 2,
-                              size: small ? 3.5 : 6, color: [JC.gold, JC.blush, JC.white].randomElement()!))
+                              size: small ? 3.5 : 6, color: [pal.gold, pal.blush, pal.white].randomElement()!))
   }
   private func note(at p: CGPoint) {
     particles.append(Particle(kind: .note, p: p, v: P(.random(in: -12...12), 34), life: 1.6, rot: .random(in: -0.3...0.3),
-                              size: 11, color: [JC.crimson, JC.amber, JC.rose].randomElement()!))
+                              size: 11, color: [pal.crimson, pal.amber, pal.rose].randomElement()!))
   }
 
   // MARK: physics
@@ -592,9 +631,9 @@ final class JesterRig {
   }
 
   // MARK: frame data shared by both renderers (live GPU layers and offline CG renders stay identical)
-  fileprivate struct Limb { var a: CGPoint; var j: CGPoint; var b: CGPoint; var color: CGColor; var w: CGFloat; var l1: CGFloat; var l2: CGFloat }
-  fileprivate struct Item { var xf: CGAffineTransform; var alpha: CGFloat; static let none = Item(xf: .identity, alpha: 0) }
-  fileprivate struct Frame {
+  struct Limb { var a: CGPoint; var j: CGPoint; var b: CGPoint; var color: CGColor; var w: CGFloat; var l1: CGFloat; var l2: CGFloat }
+  struct Item { var xf: CGAffineTransform; var alpha: CGFloat; static let none = Item(xf: .identity, alpha: 0) }
+  struct Frame {
     var legs: [Limb] = [], shoes: [CGAffineTransform] = [], arms: [Limb] = [], sleeves: [CGAffineTransform] = []
     var hands: [CGAffineTransform] = [], tailBells: [CGAffineTransform] = []
     var squash = CGAffineTransform.identity, shadow = Item.none
@@ -603,10 +642,10 @@ final class JesterRig {
     var balls: [Item] = [], dots: [Item] = [], stars: [Item] = [], alert = Item.none, sweat = Item.none
   }
 
-  fileprivate func frame() -> Frame {
+  func frame() -> Frame {
     let p = pose, t = CGFloat(now)
     var f = Frame()
-    for (side, foot, col) in [(CGFloat(-1), p.footL, JC.amber), (CGFloat(1), p.footR, JC.crimson)] {
+    for (side, foot, col) in [(CGFloat(-1), p.footL, pal.amber), (CGFloat(1), p.footR, pal.crimson)] {
       let hip = P(8 * side, p.hipY - 3).applying(T)
       let fw = mixp(foot, foot.applying(T), p.feetAttach)
       let footRot = atan2(T.b, T.a) * p.feetAttach, up = P(-sin(footRot), cos(footRot))
@@ -617,8 +656,8 @@ final class JesterRig {
     }
     let shL = P(-13.5, 29).applying(Tt), shR = P(13.5, 29).applying(Tt)
     let (eL, hL) = ik(shL, p.handL.applying(Tt), 15.5, 15.5, -1), (eR, hR) = ik(shR, p.handR.applying(Tt), 15.5, 15.5, 1)
-    f.arms = [Limb(a: shL, j: eL, b: hL, color: JC.crimson, w: 6.5, l1: 15.5, l2: 15.5),
-              Limb(a: shR, j: eR, b: hR, color: JC.amber, w: 6.5, l1: 15.5, l2: 15.5)]
+    f.arms = [Limb(a: shL, j: eL, b: hL, color: pal.crimson, w: 6.5, l1: 15.5, l2: 15.5),
+              Limb(a: shR, j: eR, b: hR, color: pal.amber, w: 6.5, l1: 15.5, l2: 15.5)]
     f.sleeves = [TR(shL), TR(shR)]; f.hands = [TR(hL), TR(hR)]
     f.squash = CGAffineTransform(scaleX: 1 / sqrt(max(0.4, p.squash)), y: p.squash)
     let air = clamp(p.root.y / 70), sw = 52 * (1 - 0.45 * air) * (p.hipY < 25 ? 1.3 : 1)
@@ -650,7 +689,7 @@ final class JesterRig {
     return f
   }
 
-  fileprivate func particleItem(_ q: Particle) -> (Item, Bool) {
+  func particleItem(_ q: Particle) -> (Item, Bool) {
     let k = q.age / q.life
     switch q.kind {
     case .confetti: return (Item(xf: TR(q.p).rotated(by: q.rot).scaledBy(x: cos(q.age * 8 + q.rot) * q.size, y: q.size), alpha: 1 - easeIn(k)), true)
@@ -668,7 +707,7 @@ final class JesterRig {
     }
   }
   /// local drawing of a particle at its canonical size (sparkle r 6, puff r 7, ink r 2, glyphs 12 pt, confetti unit rect)
-  fileprivate func particleLocal(_ ctx: CGContext, _ kind: Particle.Kind, _ color: CGColor, front: Bool) {
+  func particleLocal(_ ctx: CGContext, _ kind: Particle.Kind, _ color: CGColor, front: Bool) {
     switch kind {
     case .confetti: ctx.setFillColor(color); ctx.fill(CGRect(x: -0.5, y: -0.3, width: 1, height: 0.6))
     case .sparkle:
@@ -697,7 +736,7 @@ final class JesterRig {
                                     colors: [accent.copy(alpha: 0.32 * glowAlpha)!, accent.copy(alpha: 0)!] as CFArray, locations: [0, 1]) {
       ctx.drawRadialGradient(g, startCenter: glowCenter, startRadius: 0, endCenter: glowCenter, endRadius: 95, options: [])
     }
-    at(ctx, f.shadow) { $0.setFillColor(JC.ink.copy(alpha: 1)!); self.shadowLocal($0) }
+    at(ctx, f.shadow) { $0.setFillColor(pal.ink.copy(alpha: 1)!); self.shadowLocal($0) }
     ctx.saveGState(); ctx.concatenate(f.squash)
     for (i, tl) in tails.enumerated() where tl.ready {
       outlined(ctx, tailPath(tl), fill: tl.color, line: 1.9)
@@ -715,12 +754,12 @@ final class JesterRig {
     at(ctx, f.scroll) { self.scrollLocal($0, self.pose.writeProgress) }
     at(ctx, f.quill) { self.quillLocal($0) }
     at(ctx, f.card) { self.cardLocal($0, front: f.cardFront) }
-    for (i, b) in f.balls.enumerated() { at(ctx, b) { self.ballLocal($0, [JC.crimson, JC.amber, JC.red][i]) } }
+    for (i, b) in f.balls.enumerated() { at(ctx, b) { self.ballLocal($0, [pal.crimson, pal.amber, pal.red][i]) } }
     for h in f.hands { at(ctx, Item(xf: h, alpha: 1)) { self.handLocal($0) } }
     at(ctx, f.alert) { self.alertLocal($0) }
     for d in f.dots { at(ctx, d) { self.dotLocal($0) } }
     at(ctx, f.sweat) { self.sweatLocal($0) }
-    for s in f.stars { at(ctx, s) { self.star($0, .zero, r: 4.2, rot: 0, fill: JC.gold) } }
+    for s in f.stars { at(ctx, s) { self.star($0, .zero, r: 4.2, rot: 0, fill: pal.gold) } }
     ctx.restoreGState()
     for q in particles { let (it, front) = particleItem(q); at(ctx, it) { self.particleLocal($0, q.kind, q.color, front: front) } }
     ctx.restoreGState()
@@ -733,52 +772,52 @@ final class JesterRig {
   }
 
   // MARK: local drawing primitives (also baked into sprites by JesterLayers)
-  fileprivate func outlined(_ ctx: CGContext, _ path: CGPath, fill: CGColor, line: CGFloat = 2.1) {
+  func outlined(_ ctx: CGContext, _ path: CGPath, fill: CGColor, line: CGFloat = 2.1) {
     ctx.addPath(path); ctx.setFillColor(fill); ctx.fillPath()
-    ctx.addPath(path); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(line); ctx.strokePath()
+    ctx.addPath(path); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(line); ctx.strokePath()
   }
   private func limb(_ ctx: CGContext, _ l: Limb) {
     let path = CGMutablePath(); path.move(to: l.a); path.addLine(to: l.j); path.addLine(to: l.b)
-    ctx.addPath(path); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(l.w + 4.2); ctx.strokePath()
+    ctx.addPath(path); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(l.w + 4.2); ctx.strokePath()
     ctx.addPath(path); ctx.setStrokeColor(l.color); ctx.setLineWidth(l.w); ctx.strokePath()
     ctx.addPath(path); ctx.setStrokeColor(rgb(255, 255, 255, 0.18)); ctx.setLineWidth(l.w * 0.3); ctx.strokePath()
   }
   /// one bone as a capsule from (0,0) to (L,0); the ink pass and the colour pass are separate sprites so joints show no seam
-  fileprivate func capsuleLocal(_ ctx: CGContext, _ L: CGFloat, _ w: CGFloat, ink: Bool, _ c: CGColor) {
+  func capsuleLocal(_ ctx: CGContext, _ L: CGFloat, _ w: CGFloat, ink: Bool, _ c: CGColor) {
     ctx.setLineCap(.round)
     ctx.move(to: .zero); ctx.addLine(to: P(L, 0))
-    if ink { ctx.setStrokeColor(JC.ink); ctx.setLineWidth(w + 4.2); ctx.strokePath(); return }
+    if ink { ctx.setStrokeColor(pal.ink); ctx.setLineWidth(w + 4.2); ctx.strokePath(); return }
     ctx.setStrokeColor(c); ctx.setLineWidth(w); ctx.strokePath()
     ctx.move(to: .zero); ctx.addLine(to: P(L, 0)); ctx.setStrokeColor(rgb(255, 255, 255, 0.18)); ctx.setLineWidth(w * 0.3); ctx.strokePath()
   }
-  fileprivate func shadowLocal(_ ctx: CGContext) { ctx.setFillColor(rgb(0, 0, 0, 1)); ctx.fillEllipse(in: CGRect(x: -26, y: -3.5, width: 52, height: 7)) }
-  fileprivate func sleeveLocal(_ ctx: CGContext, _ col: CGColor) {
+  func shadowLocal(_ ctx: CGContext) { ctx.setFillColor(rgb(0, 0, 0, 1)); ctx.fillEllipse(in: CGRect(x: -26, y: -3.5, width: 52, height: 7)) }
+  func sleeveLocal(_ ctx: CGContext, _ col: CGColor) {
     outlined(ctx, CGPath(ellipseIn: CGRect(x: -6, y: -5.5, width: 12, height: 11), transform: nil), fill: col, line: 1.8)
   }
-  fileprivate func handLocal(_ ctx: CGContext) {
-    outlined(ctx, CGPath(ellipseIn: CGRect(x: -4.8, y: -4.8, width: 9.6, height: 9.6), transform: nil), fill: JC.cream, line: 1.8)
+  func handLocal(_ ctx: CGContext) {
+    outlined(ctx, CGPath(ellipseIn: CGRect(x: -4.8, y: -4.8, width: 9.6, height: 9.6), transform: nil), fill: pal.cream, line: 1.8)
   }
   /// left shoe, sole at the origin, curled toe pointing to -x (the right shoe is mirrored by its transform)
-  fileprivate func shoeLocal(_ ctx: CGContext) {
+  func shoeLocal(_ ctx: CGContext) {
     let s = CGMutablePath()
     s.move(to: P(6, 0)); s.addLine(to: P(-8, 0))
     s.addQuadCurve(to: P(-16, 8), control: P(-15, 0))
     s.addQuadCurve(to: P(-10, 5.5), control: P(-13, 4))
     s.addQuadCurve(to: P(-3, 7), control: P(-6, 7.5))
     s.addLine(to: P(5, 7)); s.addQuadCurve(to: P(6, 0), control: P(8, 3.5)); s.closeSubpath()
-    outlined(ctx, s, fill: JC.crimsonDark, line: 1.8)
+    outlined(ctx, s, fill: pal.crimsonDark, line: 1.8)
     bell(ctx, P(-16.5, 9), r: 2.4, rot: 0)
   }
-  fileprivate func bell(_ ctx: CGContext, _ c: CGPoint, r: CGFloat, rot: CGFloat) {
+  func bell(_ ctx: CGContext, _ c: CGPoint, r: CGFloat, rot: CGFloat) {
     let path = CGPath(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r), transform: nil)
-    outlined(ctx, path, fill: JC.gold, line: max(1, r * 0.35))
+    outlined(ctx, path, fill: pal.gold, line: max(1, r * 0.35))
     ctx.setFillColor(rgb(255, 245, 210, 0.9))
     ctx.fillEllipse(in: CGRect(x: c.x - r * 0.55, y: c.y + r * 0.1, width: r * 0.6, height: r * 0.5))
-    ctx.setStrokeColor(JC.goldDark); ctx.setLineWidth(max(0.7, r * 0.22))
+    ctx.setStrokeColor(pal.goldDark); ctx.setLineWidth(max(0.7, r * 0.22))
     ctx.move(to: c + P(-r * 0.5 * cos(rot), -r * 0.5 * sin(rot)) - P(0, r * 0.25))
     ctx.addLine(to: c + P(r * 0.5 * cos(rot), r * 0.5 * sin(rot)) - P(0, r * 0.25)); ctx.strokePath()
   }
-  fileprivate func torsoLocal(_ ctx: CGContext) {
+  func torsoLocal(_ ctx: CGContext) {
     let body = CGMutablePath()
     body.move(to: P(-16, -3))
     var x: CGFloat = -16
@@ -787,10 +826,10 @@ final class JesterRig {
     body.addQuadCurve(to: P(-13, 32), control: P(0, 37))
     body.addQuadCurve(to: P(-16, -3), control: P(-22, 13))
     body.closeSubpath()
-    ctx.addPath(body); ctx.setFillColor(JC.crimson); ctx.fillPath()
+    ctx.addPath(body); ctx.setFillColor(pal.crimson); ctx.fillPath()
     ctx.saveGState()
     ctx.addPath(body); ctx.clip()
-    ctx.setFillColor(JC.amber)
+    ctx.setFillColor(pal.amber)
     for i in 0..<5 {
       for j in 0..<7 {
         let c = P(-30 + 10 * CGFloat(j) + (i % 2 == 0 ? 0 : 5), -10 + 11 * CGFloat(i))
@@ -804,26 +843,26 @@ final class JesterRig {
                           colors: [rgb(255, 255, 255, 0.16), rgb(0, 0, 0, 0), rgb(40, 0, 10, 0.22)] as CFArray, locations: [0, 0.45, 1]) {
       ctx.drawLinearGradient(g, start: P(-20, 0), end: P(20, 0), options: [])
     }
-    ctx.setFillColor(JC.goldDark); ctx.fill(CGRect(x: -24, y: 4.5, width: 48, height: 4.5))
-    ctx.setFillColor(JC.gold); ctx.fill(CGRect(x: -24, y: 6, width: 48, height: 2))
+    ctx.setFillColor(pal.goldDark); ctx.fill(CGRect(x: -24, y: 4.5, width: 48, height: 4.5))
+    ctx.setFillColor(pal.gold); ctx.fill(CGRect(x: -24, y: 6, width: 48, height: 2))
     ctx.restoreGState()
-    ctx.addPath(body); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(2.2); ctx.strokePath()
+    ctx.addPath(body); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(2.2); ctx.strokePath()
     outlined(ctx, CGPath(roundedRect: CGRect(x: -3.5, y: 3.5, width: 7, height: 6.5), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil),
-             fill: JC.gold, line: 1.4)
+             fill: pal.gold, line: 1.4)
     for bx in stride(from: CGFloat(-12), through: 12, by: 8) { bell(ctx, P(bx, -11.5), r: 2.3, rot: 0) }
   }
-  fileprivate func ruffLocal(_ ctx: CGContext) {
+  func ruffLocal(_ ctx: CGContext) {
     for row in 0..<2 {
       for i in 0..<7 {
         let u = CGFloat(i) / 6, x = -15 + 30 * u
         let y = 34.5 - 2.2 * sin(.pi * u) + (row == 0 ? 2.2 : 0)
         let r: CGFloat = row == 0 ? 4.6 : 5
         outlined(ctx, CGPath(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r), transform: nil),
-                 fill: row == 0 ? JC.blush : JC.cream, line: 1.5)
+                 fill: row == 0 ? pal.blush : pal.cream, line: 1.5)
       }
     }
   }
-  fileprivate func tailPath(_ tl: Tail) -> CGPath {
+  func tailPath(_ tl: Tail) -> CGPath {
     let c = tl.mid * 2 - (tl.base + tl.tip) * 0.5
     let n = 14
     var left: [CGPoint] = [], right: [CGPoint] = []
@@ -839,112 +878,113 @@ final class JesterRig {
     return path
   }
   /// face, cheeks and nose (head space, origin = face centre)
-  fileprivate func headBaseLocal(_ ctx: CGContext) {
+  func headBaseLocal(_ ctx: CGContext) {
     let face = CGPath(ellipseIn: CGRect(x: -17, y: -16, width: 34, height: 32), transform: nil)
-    outlined(ctx, face, fill: JC.skin, line: 2.2)
+    outlined(ctx, face, fill: pal.skin, line: 2.2)
     ctx.saveGState(); ctx.addPath(face); ctx.clip()
     ctx.setFillColor(rgb(225, 150, 140, 0.25)); ctx.fillEllipse(in: CGRect(x: -20, y: -24, width: 40, height: 18))
     ctx.restoreGState()
     ctx.setFillColor(rgb(232, 130, 140, 0.55))
     ctx.fillEllipse(in: CGRect(x: -14, y: -7.5, width: 7.5, height: 5.5)); ctx.fillEllipse(in: CGRect(x: 6.5, y: -7.5, width: 7.5, height: 5.5))
-    outlined(ctx, CGPath(ellipseIn: CGRect(x: -2.6, y: -4.6, width: 5.2, height: 5.2), transform: nil), fill: JC.red, line: 1.2)
+    outlined(ctx, CGPath(ellipseIn: CGRect(x: -2.6, y: -4.6, width: 5.2, height: 5.2), transform: nil), fill: pal.red, line: 1.2)
     ctx.setFillColor(rgb(255, 255, 255, 0.7)); ctx.fillEllipse(in: CGRect(x: -1.4, y: -2.4, width: 1.6, height: 1.4))
   }
   /// eyes, brows, mouth, tongue: the only part of the head that changes every frame
-  fileprivate func featuresLocal(_ ctx: CGContext) {
+  /// skipOpenEyes: the 3D renderer draws open eyes as real eyeballs and only needs brows, mouth and shut/happy/dizzy eyes
+  func featuresLocal(_ ctx: CGContext, skipOpenEyes: Bool = false) {
     let p = pose
     for side in [CGFloat(-1), 1] {
       let c = P(6.2 * side, 1.5)
       if p.dizzy > 0.5 {
         let sp = CGMutablePath(); let spin = CGFloat(now) * 7 * side
         for k in 0...24 { let a = CGFloat(k) * 0.55 + spin, r = CGFloat(k) * 0.17; let q = c + P(cos(a), sin(a)) * r; k == 0 ? sp.move(to: q) : sp.addLine(to: q) }
-        ctx.addPath(sp); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.3); ctx.strokePath()
+        ctx.addPath(sp); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.3); ctx.strokePath()
       } else if p.happy > 0.5 {
         ctx.move(to: c + P(-3.4, -1)); ctx.addQuadCurve(to: c + P(3.4, -1), control: c + P(0, 4.5))
-        ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.9); ctx.strokePath()
+        ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.9); ctx.strokePath()
       } else if p.eyeOpen < 0.15 {
         ctx.move(to: c + P(-3.6, 0.5)); ctx.addQuadCurve(to: c + P(3.6, 0.5), control: c + P(0, -2.8))
-        ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.7); ctx.strokePath()
-      } else {
+        ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.7); ctx.strokePath()
+      } else if !skipOpenEyes {
         let h = 5 * p.eyeOpen
         let eye = CGPath(ellipseIn: CGRect(x: c.x - 4.1, y: c.y - h, width: 8.2, height: 2 * h), transform: nil)
-        outlined(ctx, eye, fill: JC.white, line: 1.4)
+        outlined(ctx, eye, fill: pal.white, line: 1.4)
         ctx.saveGState(); ctx.addPath(eye); ctx.clip()
         let pc = c + P(p.look.x * 1.7, p.look.y * 2 * min(1, p.eyeOpen))
-        ctx.setFillColor(JC.ink); ctx.fillEllipse(in: CGRect(x: pc.x - 2.6, y: pc.y - 2.6, width: 5.2, height: 5.2))
-        ctx.setFillColor(JC.white); ctx.fillEllipse(in: CGRect(x: pc.x + 0.2, y: pc.y + 0.5, width: 1.8, height: 1.8))
+        ctx.setFillColor(pal.ink); ctx.fillEllipse(in: CGRect(x: pc.x - 2.6, y: pc.y - 2.6, width: 5.2, height: 5.2))
+        ctx.setFillColor(pal.white); ctx.fillEllipse(in: CGRect(x: pc.x + 0.2, y: pc.y + 0.5, width: 1.8, height: 1.8))
         ctx.restoreGState()
       }
       let b = p.brow, inner = c + P(-2 * side, 7 + 1.6 * b + (b < 0 ? -b * 2.2 : 0)), outer = c + P(4 * side, 7 + 1.6 * b + (b < 0 ? b * 0.8 : 0))
-      ctx.move(to: inner); ctx.addLine(to: outer); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.6); ctx.strokePath()
+      ctx.move(to: inner); ctx.addLine(to: outer); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.6); ctx.strokePath()
     }
     let m = P(0, -8.5), s = p.smile, o = clamp(p.mouthOpen)
     if p.dizzy > 0.5 {
       let w = CGMutablePath(); w.move(to: m + P(-5, 0))
       for k in 1...8 { w.addLine(to: m + P(-5 + CGFloat(k) * 1.25, (k % 2 == 0 ? 0 : 1.3))) }
-      ctx.addPath(w); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.4); ctx.strokePath()
+      ctx.addPath(w); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.4); ctx.strokePath()
     } else if o < 0.12 {
       ctx.move(to: m + P(-5, 0.8 * s)); ctx.addQuadCurve(to: m + P(5, 0.8 * s), control: m + P(0, -4.5 * s))
-      ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.7); ctx.strokePath()
+      ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.7); ctx.strokePath()
     } else {
       let wdt = 5 + 1.2 * o
       let mp = CGMutablePath(); mp.move(to: m + P(-wdt, 1.2 * s))
       mp.addQuadCurve(to: m + P(wdt, 1.2 * s), control: m + P(0, -1.5 * s))
       mp.addQuadCurve(to: m + P(-wdt, 1.2 * s), control: m + P(0, -2 * s - 11 * o))
       mp.closeSubpath()
-      ctx.addPath(mp); ctx.setFillColor(JC.mouth); ctx.fillPath()
+      ctx.addPath(mp); ctx.setFillColor(pal.mouth); ctx.fillPath()
       ctx.saveGState(); ctx.addPath(mp); ctx.clip()
-      ctx.setFillColor(JC.rose); ctx.fillEllipse(in: CGRect(x: m.x - 3.5, y: m.y - 2 * s - 9 * o, width: 7, height: 5))
+      ctx.setFillColor(pal.rose); ctx.fillEllipse(in: CGRect(x: m.x - 3.5, y: m.y - 2 * s - 9 * o, width: 7, height: 5))
       ctx.restoreGState()
-      ctx.addPath(mp); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.5); ctx.strokePath()
+      ctx.addPath(mp); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.5); ctx.strokePath()
     }
     if p.tongue > 0.5 && o < 0.3 {
-      outlined(ctx, CGPath(ellipseIn: CGRect(x: m.x + 2, y: m.y - 3.2, width: 3.6, height: 3.6), transform: nil), fill: JC.rose, line: 1.1)
+      outlined(ctx, CGPath(ellipseIn: CGRect(x: m.x + 2, y: m.y - 3.2, width: 3.6, height: 3.6), transform: nil), fill: pal.rose, line: 1.1)
     }
   }
   /// change signature of the features, so the GPU renderer re-rasterises them only when the face actually changed
-  fileprivate var featuresKey: [Int] {
+  var featuresKey: [Int] {
     let p = pose
     return [p.eyeOpen, p.happy > 0.5 ? 1 : 0, p.mouthOpen, p.smile, p.brow, p.tongue > 0.5 ? 1 : 0, p.look.x, p.look.y].map { Int(($0 * 40).rounded()) }
       + [p.dizzy > 0.5 ? Int(now * 40) : 0]
   }
-  fileprivate func capLocal(_ ctx: CGContext) {
+  func capLocal(_ ctx: CGContext) {
     let cap = CGMutablePath()
     cap.move(to: P(-18, 7)); cap.addCurve(to: P(18, 7), control1: P(-19, 25), control2: P(19, 25)); cap.closeSubpath()
     ctx.saveGState(); ctx.addPath(cap); ctx.clip()
-    ctx.setFillColor(JC.crimson); ctx.fill(CGRect(x: -20, y: 0, width: 20, height: 30))
-    ctx.setFillColor(JC.amber); ctx.fill(CGRect(x: 0, y: 0, width: 20, height: 30))
+    ctx.setFillColor(pal.crimson); ctx.fill(CGRect(x: -20, y: 0, width: 20, height: 30))
+    ctx.setFillColor(pal.amber); ctx.fill(CGRect(x: 0, y: 0, width: 20, height: 30))
     ctx.restoreGState()
-    ctx.addPath(cap); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(2.1); ctx.strokePath()
+    ctx.addPath(cap); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(2.1); ctx.strokePath()
     let band = CGMutablePath()
     band.move(to: P(-19, 5)); band.addQuadCurve(to: P(19, 5), control: P(0, 2))
     band.addLine(to: P(18.5, 10.5)); band.addQuadCurve(to: P(-18.5, 10.5), control: P(0, 8)); band.closeSubpath()
-    outlined(ctx, band, fill: JC.crimsonDark, line: 1.8)
+    outlined(ctx, band, fill: pal.crimsonDark, line: 1.8)
     for bx in [CGFloat(-11), 0, 11] {
       let d = CGMutablePath(); let c = P(bx, 7 - (bx == 0 ? 1.2 : 0.5))
       d.move(to: c + P(0, 2.4)); d.addLine(to: c + P(2, 0)); d.addLine(to: c + P(0, -2.4)); d.addLine(to: c + P(-2, 0)); d.closeSubpath()
-      ctx.addPath(d); ctx.setFillColor(JC.gold); ctx.fillPath()
+      ctx.addPath(d); ctx.setFillColor(pal.gold); ctx.fillPath()
     }
   }
   /// scepter with a mini jester head; origin = bottom of the stick, pointing up
-  fileprivate func marotteLocal(_ ctx: CGContext) {
+  func marotteLocal(_ ctx: CGContext) {
     let L: CGFloat = 46, top = P(0, L)
-    ctx.move(to: .zero); ctx.addLine(to: top); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(5.6); ctx.strokePath()
-    ctx.move(to: .zero); ctx.addLine(to: top); ctx.setStrokeColor(JC.wood); ctx.setLineWidth(2.8); ctx.strokePath()
+    ctx.move(to: .zero); ctx.addLine(to: top); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(5.6); ctx.strokePath()
+    ctx.move(to: .zero); ctx.addLine(to: top); ctx.setStrokeColor(pal.wood); ctx.setLineWidth(2.8); ctx.strokePath()
     bell(ctx, .zero, r: 2.4, rot: 0)
     let hc = top + P(0, 5)
     for s in [CGFloat(-1), 1] {
       let tip = hc + P(-sin(s * 0.9), cos(s * 0.9)) * 11
       let tp = CGMutablePath(); tp.move(to: hc + P(-3 * s, 2)); tp.addQuadCurve(to: tip, control: hc + P(-6 * s, 8)); tp.addLine(to: hc + P(2 * s, 3)); tp.closeSubpath()
-      outlined(ctx, tp, fill: s < 0 ? JC.crimson : JC.amber, line: 1.3)
+      outlined(ctx, tp, fill: s < 0 ? pal.crimson : pal.amber, line: 1.3)
       bell(ctx, tip, r: 1.9, rot: 0)
     }
-    outlined(ctx, CGPath(ellipseIn: CGRect(x: hc.x - 5, y: hc.y - 5, width: 10, height: 10), transform: nil), fill: JC.skin, line: 1.4)
-    ctx.setFillColor(JC.ink)
+    outlined(ctx, CGPath(ellipseIn: CGRect(x: hc.x - 5, y: hc.y - 5, width: 10, height: 10), transform: nil), fill: pal.skin, line: 1.4)
+    ctx.setFillColor(pal.ink)
     ctx.fillEllipse(in: CGRect(x: hc.x - 2.6, y: hc.y, width: 1.4, height: 1.6)); ctx.fillEllipse(in: CGRect(x: hc.x + 1.2, y: hc.y, width: 1.4, height: 1.6))
-    ctx.setFillColor(JC.red); ctx.fillEllipse(in: CGRect(x: hc.x - 1, y: hc.y - 2, width: 2, height: 2))
+    ctx.setFillColor(pal.red); ctx.fillEllipse(in: CGRect(x: hc.x - 1, y: hc.y - 2, width: 2, height: 2))
   }
-  fileprivate func orbLocal(_ ctx: CGContext) {
+  func orbLocal(_ ctx: CGContext) {
     let r = CGRect(x: -8.5, y: -8.5, width: 17, height: 17)
     if let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
                           colors: [rgb(255, 210, 220, 0.95), rgb(232, 130, 140, 0.9), rgb(150, 30, 60, 0.85)] as CFArray, locations: [0, 0.5, 1]) {
@@ -952,19 +992,19 @@ final class JesterRig {
       ctx.drawRadialGradient(g, startCenter: P(-2.5, 3), startRadius: 0, endCenter: .zero, endRadius: 8.5, options: [])
       ctx.restoreGState()
     }
-    ctx.addEllipse(in: r); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.6); ctx.strokePath()
+    ctx.addEllipse(in: r); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.6); ctx.strokePath()
     ctx.setFillColor(rgb(255, 255, 255, 0.85)); ctx.fillEllipse(in: CGRect(x: -5, y: 2.5, width: 3.5, height: 2.5))
   }
-  fileprivate func swirlLocal(_ ctx: CGContext) {
+  func swirlLocal(_ ctx: CGContext) {
     for k in 0..<2 {
       let a0 = CGFloat(k) * 2.6
       ctx.addArc(center: .zero, radius: 4 + CGFloat(k) * 2.2, startAngle: a0, endAngle: a0 + 2.2, clockwise: false)
       ctx.setStrokeColor(rgb(255, 240, 200, 0.7)); ctx.setLineWidth(1.3); ctx.strokePath()
     }
   }
-  fileprivate func scrollLocal(_ ctx: CGContext, _ progress: CGFloat) {
+  func scrollLocal(_ ctx: CGContext, _ progress: CGFloat) {
     let r = CGRect(x: -15, y: -11, width: 30, height: 22)
-    outlined(ctx, CGPath(rect: r, transform: nil), fill: JC.cream, line: 1.6)
+    outlined(ctx, CGPath(rect: r, transform: nil), fill: pal.cream, line: 1.6)
     for k in 0..<4 {
       let prog = clamp(progress - CGFloat(k))
       guard prog > 0 else { continue }
@@ -976,40 +1016,40 @@ final class JesterRig {
     }
     for ry in [r.maxY, r.minY] {
       outlined(ctx, CGPath(roundedRect: CGRect(x: r.minX - 2.5, y: ry - 2.3, width: r.width + 5, height: 4.6), cornerWidth: 2.3, cornerHeight: 2.3, transform: nil),
-               fill: JC.amberDark, line: 1.4)
+               fill: pal.amberDark, line: 1.4)
     }
   }
-  fileprivate func quillLocal(_ ctx: CGContext) {
+  func quillLocal(_ ctx: CGContext) {
     let f = CGMutablePath()
     f.move(to: P(0, -4)); f.addQuadCurve(to: P(1, 24), control: P(-9, 10)); f.addQuadCurve(to: P(0, -4), control: P(8, 12)); f.closeSubpath()
-    outlined(ctx, f, fill: JC.white, line: 1.3)
-    ctx.move(to: P(0, -6)); ctx.addLine(to: P(0.8, 22)); ctx.setStrokeColor(JC.rose); ctx.setLineWidth(1); ctx.strokePath()
-    ctx.move(to: P(0, -4)); ctx.addLine(to: P(0, -8)); ctx.setStrokeColor(JC.ink); ctx.setLineWidth(1.6); ctx.strokePath()
+    outlined(ctx, f, fill: pal.white, line: 1.3)
+    ctx.move(to: P(0, -6)); ctx.addLine(to: P(0.8, 22)); ctx.setStrokeColor(pal.rose); ctx.setLineWidth(1); ctx.strokePath()
+    ctx.move(to: P(0, -4)); ctx.addLine(to: P(0, -8)); ctx.setStrokeColor(pal.ink); ctx.setLineWidth(1.6); ctx.strokePath()
   }
-  fileprivate func cardLocal(_ ctx: CGContext, front: Bool) {
+  func cardLocal(_ ctx: CGContext, front: Bool) {
     outlined(ctx, CGPath(roundedRect: CGRect(x: -5, y: -7, width: 10, height: 14), cornerWidth: 1.6, cornerHeight: 1.6, transform: nil),
-             fill: front ? JC.white : JC.crimson, line: 1.2)
+             fill: front ? pal.white : pal.crimson, line: 1.2)
     if front {
       let d = CGMutablePath(); d.move(to: P(0, 3.5)); d.addLine(to: P(2.6, 0)); d.addLine(to: P(0, -3.5)); d.addLine(to: P(-2.6, 0)); d.closeSubpath()
-      ctx.addPath(d); ctx.setFillColor(JC.crimson); ctx.fillPath()
+      ctx.addPath(d); ctx.setFillColor(pal.crimson); ctx.fillPath()
     }
   }
-  fileprivate func ballLocal(_ ctx: CGContext, _ col: CGColor) {
+  func ballLocal(_ ctx: CGContext, _ col: CGColor) {
     outlined(ctx, CGPath(ellipseIn: CGRect(x: -4.6, y: -4.6, width: 9.2, height: 9.2), transform: nil), fill: col, line: 1.6)
     ctx.setFillColor(rgb(255, 255, 255, 0.6)); ctx.fillEllipse(in: CGRect(x: -2.6, y: 0.6, width: 2.6, height: 2))
   }
-  fileprivate func alertLocal(_ ctx: CGContext) {
-    outlined(ctx, CGPath(roundedRect: CGRect(x: -2.6, y: 0, width: 5.2, height: 13), cornerWidth: 2.6, cornerHeight: 2.6, transform: nil), fill: JC.red, line: 1.6)
-    outlined(ctx, CGPath(ellipseIn: CGRect(x: -2.8, y: -7, width: 5.6, height: 5.6), transform: nil), fill: JC.red, line: 1.6)
+  func alertLocal(_ ctx: CGContext) {
+    outlined(ctx, CGPath(roundedRect: CGRect(x: -2.6, y: 0, width: 5.2, height: 13), cornerWidth: 2.6, cornerHeight: 2.6, transform: nil), fill: pal.red, line: 1.6)
+    outlined(ctx, CGPath(ellipseIn: CGRect(x: -2.8, y: -7, width: 5.6, height: 5.6), transform: nil), fill: pal.red, line: 1.6)
   }
-  fileprivate func dotLocal(_ ctx: CGContext) {
-    outlined(ctx, CGPath(ellipseIn: CGRect(x: -4.5, y: -4.5, width: 9, height: 9), transform: nil), fill: JC.white, line: 1.1)
+  func dotLocal(_ ctx: CGContext) {
+    outlined(ctx, CGPath(ellipseIn: CGRect(x: -4.5, y: -4.5, width: 9, height: 9), transform: nil), fill: pal.white, line: 1.1)
   }
-  fileprivate func sweatLocal(_ ctx: CGContext) {
+  func sweatLocal(_ ctx: CGContext) {
     let d = CGMutablePath(); d.move(to: P(0, 5)); d.addQuadCurve(to: P(0, -2.5), control: P(4.5, -2)); d.addQuadCurve(to: P(0, 5), control: P(-4.5, -2))
-    outlined(ctx, d, fill: JC.sweat, line: 1.2)
+    outlined(ctx, d, fill: pal.sweat, line: 1.2)
   }
-  fileprivate func star(_ ctx: CGContext, _ c: CGPoint, r: CGFloat, rot: CGFloat, fill: CGColor, points: Int = 5) {
+  func star(_ ctx: CGContext, _ c: CGPoint, r: CGFloat, rot: CGFloat, fill: CGColor, points: Int = 5) {
     let s = CGMutablePath()
     for k in 0..<(points * 2) {
       let a = rot + CGFloat(k) * .pi / CGFloat(points) + .pi / 2, rr = k % 2 == 0 ? r : r * 0.45
@@ -1082,22 +1122,22 @@ final class JesterLayers {
 
     let bellRect = CGRect(x: -6, y: -6, width: 12, height: 12)
     for tl in rig.tails {
-      let s = CAShapeLayer(); s.fillColor = tl.color; s.strokeColor = JC.ink; s.lineWidth = 1.9; s.lineJoin = .round
+      let s = CAShapeLayer(); s.fillColor = tl.color; s.strokeColor = rig.pal.ink; s.lineWidth = 1.9; s.lineJoin = .round
       body.addSublayer(s); tailShapes.append(s)
       tailBells.append(sprite(bellRect, into: body) { rig.bell($0, .zero, r: 4.2, rot: 0) })
     }
     func capsule(_ L: CGFloat, _ w: CGFloat, _ ink: Bool, _ c: CGColor) -> CALayer {
       sprite(CGRect(x: -w / 2 - 3, y: -w / 2 - 3, width: L + w + 6, height: w + 6), into: body) { rig.capsuleLocal($0, L, w, ink: ink, c) }
     }
-    for col in [JC.amber, JC.crimson] {
+    for col in [rig.pal.amber, rig.pal.crimson] {
       legs.append([capsule(20, 7.5, true, col), capsule(21, 7.5, true, col), capsule(20, 7.5, false, col), capsule(21, 7.5, false, col)])
       shoes.append(sprite(CGRect(x: -20, y: -3, width: 30, height: 16), into: body) { rig.shoeLocal($0) })
     }
     torso = sprite(CGRect(x: -25, y: -16, width: 50, height: 56), into: body) { rig.torsoLocal($0) }
-    for col in [JC.crimson, JC.amber] {
+    for col in [rig.pal.crimson, rig.pal.amber] {
       arms.append([capsule(15.5, 6.5, true, col), capsule(15.5, 6.5, true, col), capsule(15.5, 6.5, false, col), capsule(15.5, 6.5, false, col)])
     }
-    for col in [JC.crimson, JC.amber] { sleeves.append(sprite(CGRect(x: -8, y: -8, width: 16, height: 16), into: body) { rig.sleeveLocal($0, col) }) }
+    for col in [rig.pal.crimson, rig.pal.amber] { sleeves.append(sprite(CGRect(x: -8, y: -8, width: 16, height: 16), into: body) { rig.sleeveLocal($0, col) }) }
     ruff = sprite(CGRect(x: -22, y: 27, width: 44, height: 16), into: body) { rig.ruffLocal($0) }
     headBase = sprite(CGRect(x: -20, y: -19, width: 40, height: 38), into: body) { rig.headBaseLocal($0) }
     features = CALayer(); place(features, featureRect); body.addSublayer(features)
@@ -1110,12 +1150,12 @@ final class JesterLayers {
     let cardRect = CGRect(x: -7, y: -9, width: 14, height: 18)
     cardImgs = [bake(cardRect) { rig.cardLocal($0, front: true) }, bake(cardRect) { rig.cardLocal($0, front: false) }]
     card = CALayer(); place(card, cardRect); body.addSublayer(card)
-    for col in [JC.crimson, JC.amber, JC.red] { balls.append(sprite(CGRect(x: -6.5, y: -6.5, width: 13, height: 13), into: body) { rig.ballLocal($0, col) }) }
+    for col in [rig.pal.crimson, rig.pal.amber, rig.pal.red] { balls.append(sprite(CGRect(x: -6.5, y: -6.5, width: 13, height: 13), into: body) { rig.ballLocal($0, col) }) }
     for _ in 0..<2 { hands.append(sprite(CGRect(x: -7, y: -7, width: 14, height: 14), into: body) { rig.handLocal($0) }) }
     alert = sprite(CGRect(x: -5, y: -10, width: 10, height: 26), into: body) { rig.alertLocal($0) }
     for _ in 0..<3 { dots.append(sprite(CGRect(x: -6, y: -6, width: 12, height: 12), into: body) { rig.dotLocal($0) }) }
     sweat = sprite(CGRect(x: -6, y: -5, width: 12, height: 12), into: body) { rig.sweatLocal($0) }
-    for _ in 0..<3 { stars.append(sprite(CGRect(x: -6, y: -6, width: 12, height: 12), into: body) { rig.star($0, .zero, r: 4.2, rot: 0, fill: JC.gold) }) }
+    for _ in 0..<3 { stars.append(sprite(CGRect(x: -6, y: -6, width: 12, height: 12), into: body) { rig.star($0, .zero, r: 4.2, rot: 0, fill: rig.pal.gold) }) }
     CATransaction.commit()
   }
 

@@ -1,0 +1,231 @@
+# cat: original pixel art, 24x28 canvas. a little tabby with a jester collar + bell.
+# palette: <char> <r> <g> <b>   ('.' = transparent / keep what is underneath)
+@palette
+K 34 20 22
+O 240 150 62
+L 255 192 116
+D 196 102 42
+W 255 246 236
+H 226 210 204
+P 246 150 168
+M 150 72 196
+N 104 44 150
+T 44 182 170
+Y 255 216 92
+E 204 150 40
+S 150 205 255
+G 96 92 108
+F 176 172 188
+I 255 255 255
+
+# tail sits behind the body (listed first in frames)
+@layer tail_a 19 11
+..KK.
+.KLLK
+.KOOK
+.KDDK
+.KOOK
+.KODK
+.KDDK
+.KOOK
+.KODK
+KOODK
+KOOK.
+KDDK.
+KOOK.
+KKK..
+
+@layer tail_b 19 11
+.....
+.....
+..KKK
+.KLLK
+KLODK
+KDDK.
+KOOK.
+KODK.
+KDDK.
+KOOK.
+KODK.
+KDDK.
+KOOK.
+KKK..
+
+@layer tail_down 19 19
+...KK
+..KLK
+..KOK
+.KKDK
+KOODK
+KDDK.
+KKK..
+
+@layer body 0 0
+......................
+...K..............K...
+..KPK............KPK..
+..KPOK..........KOPK..
+.KLPPOKKKKKKKKKKOPPDK.
+.KLPPLLLLDLLDOOOOPPDK.
+.KLLLLLLLLDDOOOOOOODK.
+.KLLOOOOOOOOOOOOOOODK.
+.KLOOOOOOOOOOOOOOOODK.
+.KLOOOOOOOOOOOOOOOODK.
+.KLOOOOOOOOOOOOOOOODK.
+KLOOOOWWWWPPWWWWOOOODK
+KOOOOWWWWWWWWWWWWOOODK
+KDOOOWWWWWWWWWWWWOODDK
+.KDOOOWWWWWWWWWWOOODK.
+..KDDOOOOOOOOOOOODDK..
+...KLOOWWWWWWWWOODK...
+...KLOOWWWWWWWWOODK...
+...KLOOWWWWWWWWOODK...
+...KLOOWWWWWWWWOODK...
+...KLOOOWWWWWWOOODK...
+..KLOOOOWWWWWWOOOODK..
+..KLOOOOOWWWWOOOOODK..
+..KOOOOOOOOOOOOOODDK..
+..KDOOOOOOOOOOOODDDK..
+...KKKKKKKKKKKKKKKK...
+......................
+......................
+
+@layer collar 3 15
+KMMMTTTNMTTTMMMK
+.KMKKTKYYKTKKMK.
+..K..KKYEKK..K..
+.......KK.......
+
+@layer shine 7 16
+I
+
+@layer paw_l 5 21
+.KK.
+KWWK
+KWWK
+KHHK
+KKKK
+
+@layer paw_r 13 21
+.KK.
+KWWK
+KWWK
+KHHK
+KKKK
+
+@layer paw_r_up 17 7
+..KK.
+.KWWK
+.KWWK
+.KHHK
+.KOOK
+.KOOK
+.KODK
+.KODK
+.KODK
+KOODK
+KOODK
+
+@layer keys 2 23
+.KKKKKKKKKKKKKKKKK.
+KFGFGFGFGFGFGFGFGFK
+KGGGGGGGGGGGGGGGGGK
+.KKKKKKKKKKKKKKKKK.
+
+@layer eyes_open 5 8
+.IK......IK.
+.KK......KK.
+.KK......KK.
+
+@layer eyes_blink 5 10
+KKK......KKK
+
+@layer eyes_happy 5 8
+.K........K.
+K.K......K.K
+
+@layer eyes_up 5 7
+..IK......IK
+..KK......KK
+
+@layer eyes_focus 5 9
+KKK......KKK
+.KK......KK.
+
+@layer eyes_alert 5 7
+.KK......KK.
+KIKK....KIKK
+KKKK....KKKK
+.KK......KK.
+
+@layer eyes_sleep 5 9
+K.K......K.K
+.K........K.
+
+@layer eyes_x 5 8
+K.K......K.K
+.K........K.
+K.K......K.K
+
+@layer mouth 8 12
+K.KK.K
+.K..K.
+
+@layer mouth_open 8 12
+K....K
+.KPPK.
+..KK..
+
+@layer mouth_o 9 12
+.KK.
+KPPK
+.KK.
+
+@layer think 17 0
+.KKKKK.
+KWWWWWK
+KWKWKWK
+KWWWWWK
+.KKKKK.
+..KK...
+
+@layer bang 20 0
+KK
+YK
+YK
+KK
+YK
+KK
+
+@layer sparkle 0 0
+.Y....................Y.
+YIY..................YIY
+.Y....................Y.
+
+@layer sparkle_b 0 2
+......................Y.
+.Y...................YIY
+YIY...................Y.
+.Y......................
+
+@layer ring 6 16
+K............K
+.K..........K.
+
+@layer sweat 19 4
+.S
+SS
+SS
+
+@layer zz 19 0
+SSSSS
+...S.
+..S..
+.S...
+SSSSS
+
+@layer z 20 0
+SSSS
+..S.
+.S..
+SSSS

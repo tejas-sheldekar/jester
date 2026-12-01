@@ -1,0 +1,250 @@
+{
+  "name": "ghost",
+  "title": "Ghost",
+  "blurb": "Friendly floater in a two-horn hat.",
+  "parts": "parts.px",
+  "scale": 4,
+  "fps": 5,
+  "bob": 3.0,
+  "accent": [
+    160,
+    112,
+    240
+  ],
+  "states": {
+    "idle": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "cheeks",
+        "eyes_open",
+        "mouth"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "cheeks",
+        "eyes_open",
+        "mouth"
+      ],
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "cheeks",
+        "eyes_open",
+        "mouth"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "cheeks",
+        "eyes_blink",
+        "mouth"
+      ]
+    ],
+    "thinking": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "eyes_up",
+        "mouth",
+        "ask"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "eyes_up",
+        "mouth",
+        {
+          "layer": "ask",
+          "dy": 1
+        }
+      ]
+    ],
+    "working": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "cheeks",
+        "eyes_focus",
+        "mouth",
+        "keys",
+        {
+          "layer": "paw_l",
+          "dy": -1
+        },
+        "paw_r"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        "cheeks",
+        "eyes_focus",
+        "mouth",
+        "keys",
+        "paw_l",
+        {
+          "layer": "paw_r",
+          "dy": -1
+        }
+      ]
+    ],
+    "waiting": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r_up",
+        "cheeks",
+        "eyes_alert",
+        "mouth_o",
+        "bang"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        "arm_l",
+        {
+          "layer": "arm_r_up",
+          "dy": 1
+        },
+        "cheeks",
+        "eyes_alert",
+        "mouth_o"
+      ]
+    ],
+    "done": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l_up",
+        "arm_r_up",
+        "cheeks",
+        "eyes_happy",
+        "mouth_open",
+        "sparkle"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        {
+          "layer": "arm_l_up",
+          "dy": 1
+        },
+        {
+          "layer": "arm_r_up",
+          "dy": 1
+        },
+        "cheeks",
+        "eyes_happy",
+        "mouth_open",
+        "sparkle_b"
+      ]
+    ],
+    "error": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "eyes_x",
+        "mouth_wave",
+        "sweat"
+      ],
+      [
+        "body",
+        "skirt_b",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "eyes_x",
+        "mouth_wave",
+        {
+          "layer": "sweat",
+          "dy": 1
+        }
+      ]
+    ],
+    "remind": [
+      [
+        "body",
+        "skirt_a",
+        {
+          "layer": "hat",
+          "dx": -1
+        },
+        "arm_l",
+        "arm_r_up",
+        "cheeks",
+        "eyes_happy",
+        "mouth",
+        "bang"
+      ],
+      [
+        "body",
+        "skirt_b",
+        {
+          "layer": "hat",
+          "dx": 1
+        },
+        "arm_l",
+        {
+          "layer": "arm_r_up",
+          "dy": 1
+        },
+        "cheeks",
+        "eyes_open",
+        "mouth_open"
+      ]
+    ],
+    "sleep": [
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "cheeks",
+        "eyes_sleep",
+        "mouth",
+        "z"
+      ],
+      [
+        "body",
+        "skirt_a",
+        "hat",
+        "arm_l",
+        "arm_r",
+        "cheeks",
+        "eyes_sleep",
+        "mouth",
+        "zz"
+      ]
+    ]
+  }
+}

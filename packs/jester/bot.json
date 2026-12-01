@@ -1,5 +1,7 @@
 {
   "name": "jester",
+  "title": "Jester",
+  "blurb": "The classic hand-drawn court jester.",
   "rig": "jester",
   "size": [170, 205],
   "scale": 0.8,

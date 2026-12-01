@@ -1,5 +1,7 @@
 {
   "name": "pixel",
+  "title": "Pixel",
+  "blurb": "Retro 8-bit robot with a rocket flame.",
   "parts": "parts.px",
   "scale": 4,
   "fps": 6,

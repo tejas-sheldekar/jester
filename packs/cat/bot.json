@@ -1,0 +1,245 @@
+{
+  "name": "cat",
+  "title": "Cat",
+  "blurb": "Orange tabby in a jester collar.",
+  "parts": "parts.px",
+  "scale": 4,
+  "fps": 5,
+  "bob": 1.0,
+  "accent": [
+    245,
+    145,
+    50
+  ],
+  "states": {
+    "idle": [
+      [
+        "tail_a",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_open",
+        "mouth"
+      ],
+      [
+        "tail_b",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_open",
+        "mouth"
+      ],
+      [
+        "tail_a",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_open",
+        "mouth"
+      ],
+      [
+        "tail_a",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_blink",
+        "mouth"
+      ]
+    ],
+    "thinking": [
+      [
+        "tail_a",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_up",
+        "mouth",
+        "think"
+      ],
+      [
+        "tail_b",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_up",
+        "mouth",
+        {
+          "layer": "think",
+          "dy": 1
+        }
+      ]
+    ],
+    "working": [
+      [
+        "tail_a",
+        "body",
+        "collar",
+        "shine",
+        {
+          "layer": "paw_l",
+          "dy": -2
+        },
+        "paw_r",
+        "keys",
+        "eyes_focus",
+        "mouth"
+      ],
+      [
+        "tail_b",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        {
+          "layer": "paw_r",
+          "dy": -2
+        },
+        "keys",
+        "eyes_focus",
+        "mouth"
+      ]
+    ],
+    "waiting": [
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r_up",
+        "eyes_alert",
+        "mouth_o",
+        "bang"
+      ],
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        {
+          "layer": "paw_r_up",
+          "dy": 1
+        },
+        "eyes_alert",
+        "mouth_o"
+      ]
+    ],
+    "done": [
+      [
+        "tail_a",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_happy",
+        "mouth_open",
+        "sparkle"
+      ],
+      [
+        "tail_b",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_happy",
+        "mouth_open",
+        "sparkle_b"
+      ]
+    ],
+    "error": [
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_x",
+        "mouth_o",
+        "sweat"
+      ],
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_x",
+        "mouth_o",
+        {
+          "layer": "sweat",
+          "dy": 1
+        }
+      ]
+    ],
+    "remind": [
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r_up",
+        "eyes_happy",
+        "mouth",
+        "ring"
+      ],
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "paw_l",
+        {
+          "layer": "paw_r_up",
+          "dy": 1
+        },
+        "eyes_open",
+        "mouth",
+        {
+          "layer": "ring",
+          "dy": -1
+        }
+      ]
+    ],
+    "sleep": [
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_sleep",
+        "mouth",
+        "z"
+      ],
+      [
+        "tail_down",
+        "body",
+        "collar",
+        "shine",
+        "paw_l",
+        "paw_r",
+        "eyes_sleep",
+        "mouth",
+        "zz"
+      ]
+    ]
+  }
+}

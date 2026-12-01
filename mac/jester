@@ -1,5 +1,5 @@
 #!/bin/bash
-# jester: control the Jester mascot. on|off|status|hooks|bot <name>|bots|forget|demo|voice|add|hub
+# jester: control the Jester mascot. on|off|status|hooks|bot <name>|bots|studio|forget|demo|voice|add|hub
 set -uo pipefail
 LABEL="io.github.tupesanket1999.jester"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -129,6 +129,8 @@ PY
     mkdir -p "$CONF"; python3 -c 'import json,sys,os;p=sys.argv[1];d=json.load(open(p)) if os.path.exists(p) else {};d["bot"]=sys.argv[2];json.dump(d,open(p,"w"),indent=1)' "$CONF/config.json" "$2"; echo "bot -> $2" ;;
   bots) ls "$CONF/bots" 2>/dev/null; ls "$APP_DIR/Contents/Resources/bots" ;;
   forget) rm -rf "$CACHE/sessions" "$CACHE/projects"; echo "forgot sessions, summaries and parked work" ;;
+  studio)
+    mkdir -p "$CACHE"; touch "$CACHE/open-studio"; echo "opening Jester Studio (needs the app running: jester on)" ;;
   demo)
     # fake session walking through every state (proof without a real Claude run)
     H="$HOOK"; S="demo-$$"; C="$HOME/demo-project"
@@ -143,5 +145,5 @@ PY
     step Stop ',"last_assistant_message":"Added retry with backoff."' 6
     step SessionEnd ',"reason":"exit"' 1
     rm -f "$CACHE/sessions/$S.json"; echo "demo done" ;;
-  *) echo "usage: jester on|off|status|hooks install|uninstall|status|add <text>|hub setup|status|bot <name>|bots|forget|demo|voice off|away|always|test"; exit 1 ;;
+  *) echo "usage: jester on|off|status|hooks install|uninstall|status|add <text>|hub setup|status|bot <name>|bots|studio|forget|demo|voice off|away|always|test"; exit 1 ;;
 esac

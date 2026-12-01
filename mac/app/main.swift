@@ -143,13 +143,25 @@ struct Pack {
 // MARK: views
 final class BotView: NSView {
   var image: CGImage? { didSet { if image !== oldValue { needsDisplay = true } } }
-  var rig: JesterRig? { didSet { if rig == nil { rigLayers?.root.removeFromSuperlayer(); rigLayers = nil } } }
+  var rig: JesterRig? { didSet { if rig == nil { rigLayers?.root.removeFromSuperlayer(); rigLayers = nil; view3D?.removeFromSuperview(); view3D = nil } } }
   private var rigLayers: JesterLayers?
+  /// "rig": "jester3d" packs render the same rig through SceneKit instead of 2D layers
+  var use3D = false
+  var accent3D: CGColor?
+  private var view3D: Jester3DView?
   /// Rig frames skip AppKit's display pass: sprites are built once, then only layer transforms change (GPU composited).
   func renderRig() {
     guard let rig, let host = layer else { return }
+    if use3D {
+      if rigLayers != nil { rigLayers?.root.removeFromSuperlayer(); rigLayers = nil }
+      if view3D == nil { let v = Jester3DView(frame: bounds); v.autoresizingMask = [.width, .height]; addSubview(v); view3D = v }
+      if view3D!.frame != bounds { view3D!.frame = bounds }
+      view3D!.render(rig, accent: accent3D)
+      return
+    }
+    if view3D != nil { view3D?.removeFromSuperview(); view3D = nil }
     let scale = window?.backingScaleFactor ?? 2
-    let key = "\(rig.zoom)|\(scale)|\(bounds.size)|\(rig.accent)"
+    let key = "\(rig.zoom)|\(scale)|\(bounds.size)|\(rig.accent)|\(rig.outfit)"
     if rigLayers?.builtFor != key {
       rigLayers?.root.removeFromSuperlayer()
       let L = JesterLayers(); L.build(rig, size: bounds.size, backing: scale); L.builtFor = key
@@ -550,6 +562,10 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   let bubble = BubbleView(frame: .zero)
   var pack = Pack()
   var packName = "jester"
+  var outfit = "crimson"     // config "outfit": jester costume colours (see JPalette.outfits)
+  var sizeMul: CGFloat = 1   // config "size": 0.6...1.4, scales the mascot
+  var trickRate = 1.0        // config "tricks": 0 off, 1 normal, 2 lots
+  var studio: StudioWindow?
   var showActivity = false  // config "show_activity": bubble for thinking/working/error too
   var idleAfter = 180.0     // config "idle_remind_after" seconds
   var idleIssued: Set<String> = []
@@ -647,6 +663,9 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   func loadConfig() {
     let c = readJSON(CONFIG_DIR + "/config.json") ?? [:]
     if let b = c["bot"] as? String, b != packName { packName = b; reloadPack(force: true) }
+    let o = c["outfit"] as? String ?? "crimson", sz = CGFloat(min(1.4, max(0.6, c["size"] as? Double ?? 1))), tr = c["tricks"] as? Double ?? 1
+    if o != outfit || sz != sizeMul || tr != trickRate { outfit = o; sizeMul = sz; trickRate = tr; layoutBot(); setupRig() }
+    if fm.fileExists(atPath: CACHE + "/open-studio") { try? fm.removeItem(atPath: CACHE + "/open-studio"); openStudio() }
     showActivity = c["show_activity"] as? Bool ?? false
     idleAfter = c["idle_remind_after"] as? Double ?? 180
     rigFPSCap = c["fps"] as? Double ?? 120
@@ -673,11 +692,13 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
   }
   /// Rig packs redraw on the display link (120 Hz on ProMotion, 144 Hz on the monitor); sprite packs keep the 20 Hz timer.
   func setupRig() {
-    guard pack.rig == "jester" else {
+    guard pack.rig == "jester" || pack.rig == "jester3d" else {
       bot.rig = nil; rigLink?.invalidate(); rigLink = nil; rigTimer?.invalidate(); rigTimer = nil; bot.alphaValue = 1; return
     }
     let r = bot.rig ?? JesterRig()
-    r.zoom = pack.scale; r.accent = pack.accent.cgColor
+    r.zoom = pack.scale * sizeMul; r.accent = accentColor.cgColor; r.trickRate = trickRate
+    if r.outfit != outfit { r.outfit = outfit }
+    bot.use3D = pack.rig == "jester3d"; bot.accent3D = accentColor.cgColor
     r.onSound = { [weak self] name in self?.sfx(name) }
     bot.rig = r
     guard rigLink == nil && rigTimer == nil else { return }
@@ -728,10 +749,19 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if bot.alphaValue != a { bot.alphaValue = a }
     bot.renderRig()
   }
+  /// glow and bubble colour: the outfit's main colour on jester rigs, else the pack accent
+  var accentColor: NSColor {
+    guard pack.rig != nil, outfit != "crimson" else { return pack.accent }
+    return NSColor(cgColor: JPalette.outfit(outfit).crimson) ?? pack.accent
+  }
   func layoutBot() {
-    let bw = pack.size.width * pack.scale + 20, bh = pack.size.height * pack.scale + 20
+    let bw = pack.size.width * pack.scale * sizeMul + 20, bh = pack.size.height * pack.scale * sizeMul + 20
     bot.frame = NSRect(x: W - bw, y: 0, width: bw, height: bh)
-    bot.glow = pack.accent; bubble.accent = pack.accent
+    bot.glow = accentColor; bubble.accent = accentColor
+  }
+  @objc func openStudio() {
+    if studio == nil { studio = StudioWindow(app: self) }
+    studio?.present()
   }
 
   // MARK: input from hooks
@@ -1334,6 +1364,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if let res = Bundle.main.resourcePath { names.formUnion((try? fm.contentsOfDirectory(atPath: res + "/bots")) ?? []) }
     for n in names.sorted() { let i = NSMenuItem(title: n, action: #selector(pickBot(_:)), keyEquivalent: ""); i.target = self; i.state = n == packName ? .on : .off; sub.addItem(i) }
     bots.submenu = sub; m.addItem(bots)
+    let st = NSMenuItem(title: "Jester Studio…", action: #selector(openStudio), keyEquivalent: ""); st.target = self; m.addItem(st)
     let clr = NSMenuItem(title: "Clear reminders", action: #selector(clearReminders), keyEquivalent: ""); clr.target = self; m.addItem(clr)
     let ask = NSMenuItem(title: "Ask Jester… (⌃⌥T)", action: #selector(openAsk), keyEquivalent: ""); ask.target = self; m.insertItem(ask, at: 0); m.insertItem(.separator(), at: 1)
     let hide = NSMenuItem(title: "Hide (⌃⌥J)", action: #selector(toggleHidden), keyEquivalent: ""); hide.target = self; m.addItem(hide)
