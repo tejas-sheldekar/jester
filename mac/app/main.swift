@@ -397,8 +397,8 @@ final class BotView: NSView {
       lean.add(a, forKey: "poke" + key)
     }
     if let f = orbFlame {   // poke the fire: the orb's flame leaps up, then settles back to its state loop
-      for (path, v) in [("velocity", [1, 2.6, 1]), ("birthRate", [1, 2.2, 1])] {
-        let a = CAKeyframeAnimation(keyPath: path); a.values = v; a.duration = 0.6; a.calculationMode = .cubic
+      for (path, v) in [("velocity", [1, 4, 1]), ("birthRate", [1, 3, 1]), ("lifetime", [1, 1.4, 1]), ("scale", [1, 1.3, 1])] {
+        let a = CAKeyframeAnimation(keyPath: path); a.values = v; a.keyTimes = [0, 0.22, 1]; a.duration = 0.9; a.calculationMode = .cubic   // fast whoosh up, slow settle
         f.add(a, forKey: "poke" + path)
       }
     }
