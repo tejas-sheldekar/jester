@@ -121,6 +121,7 @@
     "done": "sounds/toll.wav",
     "drag": "sounds/jingle.wav",
     "error": "sounds/thud.wav",
+    "teleport": "sounds/poof.wav",
     "trick": "sounds/ooo.wav",
     "waiting": "sounds/rattle.wav"
   },

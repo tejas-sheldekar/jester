@@ -403,6 +403,51 @@ final class BotView: NSView {
       }
     }
   }
+  /// Mouse came over him: the eyes flare up, then settle.
+  func puppetHover() {
+    for f in eyeFlames {
+      let a = CAKeyframeAnimation(keyPath: "birthRate"); a.values = [1, 3.5, 1]; a.keyTimes = [0, 0.25, 1]; a.duration = 0.9
+      f.add(a, forKey: "hover")
+    }
+    for e in eyeLayers {
+      let a = CAKeyframeAnimation(keyPath: "shadowRadius"); a.values = [6, 12, 6]; a.duration = 0.9; e.add(a, forKey: "hover")
+    }
+  }
+  // Teleport: fade and shrink into a puff of smoke; the caller moves the window, then he pops back out of another puff.
+  private var vanishLayers: [CALayer] { [leanLayer, groundLayer, orbBob, markLayer].compactMap { $0 } }
+  func puppetVanish(_ done: @escaping () -> Void) {
+    smokePuff()
+    for l in vanishLayers {
+      let a = CABasicAnimation(keyPath: "opacity"); a.toValue = 0; a.duration = 0.3; a.fillMode = .forwards; a.isRemovedOnCompletion = false
+      l.add(a, forKey: "vanish")
+    }
+    let s = CABasicAnimation(keyPath: "transform.scale"); s.toValue = 0.4; s.duration = 0.3; s.fillMode = .forwards; s.isRemovedOnCompletion = false
+    leanLayer?.add(s, forKey: "vanishScale")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: done)
+  }
+  func puppetAppear(_ done: @escaping () -> Void) {
+    smokePuff()
+    for l in vanishLayers {
+      l.removeAnimation(forKey: "vanish")
+      let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = l.opacity; a.duration = 0.35; l.add(a, forKey: "appear")
+    }
+    leanLayer?.removeAnimation(forKey: "vanishScale")
+    let s = CASpringAnimation(keyPath: "transform.scale"); s.fromValue = 0.4; s.toValue = 1; s.damping = 7; s.stiffness = 220; s.duration = s.settlingDuration
+    leanLayer?.add(s, forKey: "appearScale")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: done)
+  }
+  private func smokePuff() {   // one burst of ~25 soft blobs that billow out and fade
+    guard let host = superview?.layer, let me = layer, let lean = leanLayer else { return }
+    let em = CAEmitterLayer(); em.beginTime = CACurrentMediaTime()
+    em.emitterPosition = me.convert(CGPoint(x: lean.frame.midX, y: lean.frame.minY + lean.bounds.height * 0.45), to: host)
+    em.emitterShape = .circle; em.emitterSize = CGSize(width: 40, height: 60)
+    let c = CAEmitterCell(); c.contents = BotView.glowDot; c.color = (orbColor ?? NSColor(white: 0.75, alpha: 1)).withAlphaComponent(0.55).cgColor
+    c.birthRate = 300; c.lifetime = 0.7; c.lifetimeRange = 0.3; c.velocity = 35; c.velocityRange = 20; c.emissionRange = .pi * 2
+    c.yAcceleration = 20; c.scale = 0.9; c.scaleSpeed = 0.9; c.alphaSpeed = -1.4
+    em.emitterCells = [c]; host.addSublayer(em)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { em.birthRate = 0 }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { em.removeFromSuperlayer() }
+  }
   /// Idle fidget: 0 stretch (arms up, tall), 1 yawn-slump, 2 look around. One-shot, stacks on the idle loop.
   func puppetTrick(_ kind: Int) {
     guard let lean = leanLayer else { return }
@@ -497,6 +542,8 @@ final class BotView: NSView {
   var onDrag: ((NSPoint) -> Void)?
   var onDragEnd: (() -> Void)?
   var onClick: (() -> Void)?
+  var onTap: (() -> Void)?, onDoubleClick: (() -> Void)?, onHover: (() -> Void)?
+  private var pendingClick: DispatchWorkItem?
   var menuProvider: (() -> NSMenu)?
   private var downAt = NSPoint.zero
   private var dragged = false
@@ -538,7 +585,23 @@ final class BotView: NSView {
     if abs(p.x - downAt.x) + abs(p.y - downAt.y) > 3 { dragged = true }
     onDrag?(NSPoint(x: p.x - downAt.x, y: p.y - downAt.y)); downAt = p
   }
-  override func mouseUp(with e: NSEvent) { if dragged { onDragEnd?() } else { onClick?() } }
+  /// onTap = instant feedback on every click; onClick = the click's action. With onDoubleClick set, the action
+  /// waits out the double-click window (max 0.35 s) so a double-click doesn't also trigger it.
+  override func mouseUp(with e: NSEvent) {
+    if dragged { onDragEnd?(); return }
+    pendingClick?.cancel(); pendingClick = nil
+    if e.clickCount >= 2, let dbl = onDoubleClick { dbl(); return }
+    onTap?()
+    guard onDoubleClick != nil else { onClick?(); return }
+    let w = DispatchWorkItem { [weak self] in self?.onClick?() }; pendingClick = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + min(NSEvent.doubleClickInterval, 0.35), execute: w)
+  }
+  override func updateTrackingAreas() {   // hover: enter events only, no mouse-move tracking
+    super.updateTrackingAreas()
+    trackingAreas.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+  }
+  override func mouseEntered(with e: NSEvent) { onHover?() }
   override func rightMouseDown(with e: NSEvent) {
     if let m = menuProvider?() { NSMenu.popUpContextMenu(m, with: e, for: self) }
   }
@@ -957,10 +1020,15 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     root.addSubview(bubble); root.addSubview(bot)
     bubble.onClick = { [weak self] in self?.bubbleClicked() }
     bubble.onDismiss = { [weak self] in self?.dismissTop() }
-    bot.onClick = { [weak self] in
-      guard let self else { return }
-      if !self.pack.puppet.isEmpty { self.bot.puppetPoke(); self.packSfx("click", self.sfx("flick")) }
-      self.botClicked()
+    bot.onTap = { [weak self] in
+      guard let self, !self.pack.puppet.isEmpty else { return }
+      self.bot.puppetPoke(); self.packSfx("click", self.sfx("flick"))
+    }
+    bot.onClick = { [weak self] in self?.botClicked() }
+    bot.onHover = { [weak self] in   // at most every 4 s, so passing the mouse over him doesn't nag
+      guard let self, !self.pack.puppet.isEmpty, !self.teleporting else { return }
+      let now = CACurrentMediaTime(); guard now - self.lastHover > 4 else { return }; self.lastHover = now
+      self.bot.puppetHover()   // silent: just the eye flare
     }
     bot.onDrag = { [weak self] d in
       guard let self else { return }; var o = self.panel.frame.origin; o.x += d.x; o.y += d.y; self.panel.setFrameOrigin(o)
@@ -1002,6 +1070,13 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     idleAfter = c["idle_remind_after"] as? Double ?? 180
     rigFPSCap = c["fps"] as? Double ?? 120
   }
+  /// config.json "teleport": false turns off double-click teleport (toggled from the right-click menu).
+  var teleportOn: Bool { (readJSON(CONFIG_DIR + "/config.json")?["teleport"] as? Bool) ?? true }
+  func wireTeleport() { bot.onDoubleClick = pack.puppet.isEmpty || !teleportOn ? nil : { [weak self] in self?.teleport() } }
+  @objc func toggleTeleport() {
+    var c = readJSON(CONFIG_DIR + "/config.json") ?? [:]; c["teleport"] = !teleportOn
+    writeJSON(CONFIG_DIR + "/config.json", c); wireTeleport()
+  }
   func savePosition() {
     var c = readJSON(CONFIG_DIR + "/config.json") ?? [:]
     c["x"] = Double(panel.frame.origin.x); c["y"] = Double(panel.frame.origin.y)
@@ -1022,6 +1097,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if !force && dir == pack.dir && Pack.stampOf(dir) == pack.stamp { return }
     if let p = Pack.load(dir) {
       pack = p; frameIdx = 0; layoutBot(); setupRig(); voice.usePack(p.speech)
+      wireTeleport()
       bot.setPuppet(p.puppet, canvas: p.puppetCanvas, accent: p.accent, orb: p.orb, eyes: p.eyes, bats: p.bats); bot.setPuppetState(displayState)
     }
   }
@@ -1059,6 +1135,25 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     guard let snd = pack.sounds[event] else { return fallback() }
     guard sfxAllowed() else { return }
     snd.stop(); snd.volume = audio.volume; snd.play()
+  }
+  var teleporting = false, lastHover = 0.0
+  /// Double-click a puppet: he vanishes in a puff of smoke and reappears a short hop away (position is saved).
+  func teleport() {
+    guard !teleporting, let scr = panel.screen?.visibleFrame else { return }
+    teleporting = true
+    packSfx("teleport", sfx("whoosh"))
+    bot.puppetVanish { [weak self] in
+      guard let self else { return }
+      let f = self.panel.frame, hop = CGFloat.random(in: 120...240), dy = CGFloat.random(in: -60...60)
+      func clamp(_ dx: CGFloat) -> NSPoint {
+        NSPoint(x: min(max(scr.minX, f.minX + dx), scr.maxX - f.width), y: min(max(scr.minY, f.minY + dy), scr.maxY - f.height))
+      }
+      var o = clamp(Bool.random() ? hop : -hop)
+      if abs(o.x - f.minX) < 60 { o = clamp(o.x > f.minX ? -hop : hop) }   // pinned at a screen edge: hop the other way
+      self.panel.setFrameOrigin(o); self.savePosition()
+      self.packSfx("teleport", self.sfx("tada"))
+      self.bot.puppetAppear { self.teleporting = false }
+    }
   }
   @objc func rigTick() {
     guard let rig = bot.rig, panel != nil else { return }
@@ -1721,6 +1816,7 @@ final class Mascot: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     if let res = Bundle.main.resourcePath { names.formUnion((try? fm.contentsOfDirectory(atPath: res + "/bots")) ?? []) }
     for n in names.sorted() { let i = NSMenuItem(title: n, action: #selector(pickBot(_:)), keyEquivalent: ""); i.target = self; i.state = n == packName ? .on : .off; sub.addItem(i) }
     bots.submenu = sub; m.addItem(bots)
+    if !pack.puppet.isEmpty { let t = NSMenuItem(title: "Double-click teleport", action: #selector(toggleTeleport), keyEquivalent: ""); t.target = self; t.state = teleportOn ? .on : .off; m.addItem(t) }
     let clr = NSMenuItem(title: "Clear reminders", action: #selector(clearReminders), keyEquivalent: ""); clr.target = self; m.addItem(clr)
     let ask = NSMenuItem(title: "Ask Jester… (⌃⌥T)", action: #selector(openAsk), keyEquivalent: ""); ask.target = self; m.insertItem(ask, at: 0); m.insertItem(.separator(), at: 1)
     let hide = NSMenuItem(title: "Hide (⌃⌥J)", action: #selector(toggleHidden), keyEquivalent: ""); hide.target = self; m.addItem(hide)

@@ -42,6 +42,7 @@ func room(_ b: [Double], mix: Double = 0.25) -> [Double] {
 }
 
 func write(_ name: String, _ raw: [Double], peak: Double = 0.8) {
+  let only = CommandLine.arguments.dropFirst(); if !only.isEmpty && !only.contains(name) { return }   // swift sounds.swift poof  -> just poof.wav
   let b = room(raw)
   let m = b.map(abs).max() ?? 1, k = m > 0 ? peak / m : 1
   var d = Data()
@@ -120,3 +121,14 @@ for i in 0..<ooo.count {
   ooo[i] = (sin(ph) + 0.35 * sin(2 * ph) + 0.12 * sin(3 * ph)) * env + noise() * 0.04 * env   // breathy
 }
 write("ooo", ooo, peak: 0.45)
+
+// teleport: soft smoke "fwoomp" - noise swelling then dying, darkening as it fades, over a low thump
+var poof = buffer(0.7)
+var lpP = 0.0
+for i in 0..<poof.count {
+  let tt = Double(i) / SR
+  let env = tt < 0.06 ? tt / 0.06 : exp(-(tt - 0.06) * 6)
+  lpP += (noise() - lpP) * (0.5 * exp(-tt * 5) + 0.03)   // filter closes as it fades
+  poof[i] = lpP * env * 1.5 + sin(2 * .pi * 70 * tt) * exp(-tt * 14) * 0.5
+}
+write("poof", poof, peak: 0.6)
